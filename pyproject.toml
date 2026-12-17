@@ -1,0 +1,31 @@
+[project]
+name = "baurecht-rag"
+version = "0.1.0"
+description = "Time-aware legal knowledge graph for Bavarian building law with agentic RAG and a read-only MCP server. Not affiliated with kibaudi. Not legal advice."
+readme = "README.md"
+requires-python = ">=3.12"
+license = { file = "LICENSE" }
+authors = [{ name = "Wassim Sellami" }]
+dependencies = [
+    "httpx>=0.27",
+    "pgvector>=0.3",
+    "psycopg[binary]>=3.2",
+    "pydantic>=2.9",
+]
+
+[project.optional-dependencies]
+agent = ["langgraph>=0.2", "langfuse>=2.57"]
+embeddings = ["sentence-transformers>=3.2"]
+mcp = ["mcp>=1.2"]
+dev = ["pytest>=8.3", "ruff>=0.7"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["ingest", "store", "graph", "mcp_server", "agent", "evals"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"

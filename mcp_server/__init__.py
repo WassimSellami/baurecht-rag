@@ -1,0 +1,1 @@
+"""Read-only MCP tools with typed inputs and outputs."""

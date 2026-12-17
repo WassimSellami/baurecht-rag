@@ -1,0 +1,38 @@
+# Private planning document, not part of the public repo
+BLUEPRINT.md
+
+# Law texts: commit fetchers, hashes and source URLs, never the texts
+data/raw/
+data/parsed/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Tooling caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Editors and OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Local database dumps
+*.dump
