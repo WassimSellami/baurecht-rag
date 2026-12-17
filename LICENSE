@@ -1,21 +1,136 @@
-MIT License
+Apache License
+Version 2.0, January 2004
+http://www.apache.org/licenses/
 
-Copyright (c) 2026 Wassim Sellami
+TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+1. Definitions.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+"License" shall mean the terms and conditions for use, reproduction,
+and distribution as defined by this License. "Licensor" shall mean the
+copyright holder or entity authorizing the use of the Program. "Legal"
+shall mean the entity such as a corporation or legal entity exercising
+permissions granted by this License. "You" shall mean an individual or
+Legal Entity exercising permissions granted by this License. "Source"
+form shall mean the preferred form for making modifications, including
+but not limited to software source code, documentation, and configuration
+files. "Object" form shall mean any form resulting from mechanical
+transformation or translation of a Source form, including but
+not limited to compiled object code, generated documentation,
+and other works. "Work" shall mean the work of authorship, whether
+in Source or Object form, made available under License as indicated by
+the copyright notice. "Derivative Works" shall mean any work, whether
+in Source or Object form, that is based on (or derived from) the
+Work and for which the revisions, additions, deletions, or other
+modifications represent an original work of authorship for the
+Derivative Works. "Contribution" shall mean any work of authorship,
+including the original version of the Work and any additions or
+alternations to that Work or Derivative Works thereof, that is
+intended to be submitted to the Licensor. "Contributor" shall mean
+Licensor and any other individual or Legal Entity on whose behalf
+a Contribution has been received by and is under the control of the
+Licensor and who has been authorized by such Licensor to use, modify,
+and distribute the Work. "Copyright" shall mean the copyright notice
+applicable to the Work.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+2. Grant of Copyright License. Subject to the terms and conditions of
+this License, each Contributor hereby grants to You a perpetual,
+worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+copyright license to reproduce, prepare Derivative Works of,
+publicly display, publicly perform, sublicense, and distribute the
+Work and such Derivative Works in Source or Object form.
+
+3. Grant of Patent License. Subject to the terms and conditions of
+this License, each Contributor hereby grants to You a perpetual,
+worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+(except as stated in this section) patent license to make, have made,
+use, offer to sell, sell, import, and otherwise transfer the Work,
+where such license applies only to those patent claims licensable by
+such Contributor that are necessarily infringed by their Contribution
+individually or by combination with the Work to which such Contribution
+was submitted. If You institute patent litigation against any entity
+by alleging that the Work or a Contribution incorporated within the
+Work constitutes direct or contributory patent infringement, then
+the patent licenses granted to you under this License for that Work
+shall terminate as of the date such litigation is filed.
+
+4. Redistribution. You may reproduce and distribute the Work or
+Derivative Works thereof in any medium, with or without
+Modifications, and in Source or Object form, provided that You
+meet the following conditions:
+
+(4a) You must give any other recipients of the Work or
+Derivative Works a copy of this License; and
+
+(4b) You must cause any modified files to carry prominent notices
+stating that You changed the files; and
+
+(4c) You must retain, in the Source form of any Derivative Works
+that You distribute, all copyright, patent, trademark, and
+attribution notices from the Source form of the Work, excluding
+those notices that do not pertain to part of the Derivative Works;
+
+(4d) If the Work includes a "NOTICE" text file as part of its
+distribution, then any Derivative Works that You distribute must
+include a readable copy of the attribution notices contained
+within such NOTICE file, excluding those notices that do not
+pertain to part of the Derivative Works, in at least one of the
+following places: within a NOTICE text file distributed as
+part of the Derivative Works; within the Source form or
+Documentation of the Derivative Works; or within a generated
+display generated upon execution of the Derivative Works, if
+such third-party notices normally appear in such execution.
+
+A "NOTICE" means a text file titled "NOTICE" as part of the
+distribution labels of the Source form or within the Documentation.
+The NOTICE may include other copyright notices.
+
+5. Submission of Contributions. Unless You explicitly state otherwise,
+any Contribution intentionally submitted for inclusion in the Work
+by You to the Licensor shall be under the terms and conditions of
+this License, without any additional terms or conditions. Nothing
+elseian shall supersede or modify the terms and conditions of this
+License. You shall not import third-party intellectual property or
+other proprietary rights into a Work unless the third-party
+intellectual property or other proprietary rights are freely
+available for distribution under the terms of this License.
+
+6. Trademarks. This License does not grant permission to use the trade
+names, trademarks, service marks, or product names of the Licensor,
+except as required for reasonable and customary use in describing the
+origin of the Work and reproducing the content of the NOTICE file.
+
+7. Disclaimer of Warranty. Unless required by applicable law or
+agreed to in writing, Licensor provides the Work (and each
+Contributor provides its Contributions) on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+implied, including, without limitation, any warranties or conditions
+of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+PARTICULAR PURPOSE. You are solely responsible for determining the
+appropriateness of using or redistributing the Work and assume any
+risks associated with your exercise of permissions under this License.
+
+8. Accepting Liability and Warranty. While redistributing the Work
+or Derivative Works thereof, You may choose to offer, and charge a
+fee for, acceptance of support, warranty, indemnity, or other
+liability obligations and/or rights consistent with this License.
+However, in accepting such liability, You may act only on your own
+behalf, not on behalf of any other Contributor, and only if you
+agree to indemnify, defend, and hold each Contributor harmless for
+any liability incurred by, or claims against, such Contributor by
+reason of your accepting any such warranty or additional liability.
+
+9. Trademark Use. Nothing in this License may be used to endorse or
+promote products derived from the Work without specific prior
+written permission from the Licensor.
+
+10. General. Should you discover that the Work or a Contribution is
+defective or causes damage, you may report the defect to the Licensor
+and the open-source community. In no event shall liability for
+damages exceed the fee, if any, paid for obtaining the Work.
+
+END OF TERMS AND CONDITIONS
+
+Apache License
+Version 2.0, January 2004
+http://www.apache.org/licenses/
