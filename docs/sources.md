@@ -17,3 +17,5 @@ Each source BaurechtRAG draws on, with the licence note as I read it. These note
 ## Rule for this repository
 
 Fetchers, hashes, source URLs and version metadata are committed. Law texts are not. The compiled versions from BAYERN.RECHT and the Passau collection must never be published.
+
+> **Ministry data checked on 17 Dec 2026.** The BAYERN.RECHT ministry page is cached from 29 Sep 2025 but already shows 2026 content; re-check it before each release. BayBO changes quickly — always verify version dates on fetch.
