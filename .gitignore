@@ -2,10 +2,7 @@
 BLUEPRINT.md
 
 # Law texts: commit fetchers, hashes and source URLs, never the texts
-data/raw/
-data/parsed/
-data/baybo/
-data/bau-nvo/
+data/
 
 # Python
 __pycache__/
