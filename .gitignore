@@ -5,6 +5,7 @@ BLUEPRINT.md
 data/raw/
 data/parsed/
 data/baybo/
+data/bau-nvo/
 
 # Python
 __pycache__/
