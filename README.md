@@ -22,7 +22,7 @@ A time-aware legal knowledge graph for Bavarian building law, with agentic RAG a
 
 ## Local PostgreSQL store
 
-Start the PostgreSQL 16 + pgvector database with `docker compose up -d`. On a new
+Start the PostgreSQL 16 database with `docker compose up -d`. On a new
 database volume, Compose initializes the schema and jurisdiction/law seed data from
 `store/`; run the store tests with `python -m pytest tests/test_store_schema.py`.
 The default credentials in Compose are for local development only.

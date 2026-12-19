@@ -10,7 +10,7 @@ services:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./docker/initdb:/docker-entrypoint-initdb.d:ro
+      - ./docker/initdb/001_create_extension.sql:/docker-entrypoint-initdb.d/001_create_extension.sql:ro
       - ./store/schema.sql:/docker-entrypoint-initdb.d/002_schema.sql:ro
       - ./store/seed_places_and_laws.sql:/docker-entrypoint-initdb.d/003_seed_places_and_laws.sql:ro
     healthcheck:
