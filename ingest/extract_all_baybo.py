@@ -264,7 +264,7 @@ def build_provision_versions(
     ):
         versions.append(
             {
-                "provision_id": f"{LAW_ID}:art-{art_num}@{spec['snapshot_date']}",
+                "version_id": f"by/baybo/art-{art_num}/{spec['snapshot_date']}",
                 "law_id": LAW_ID,
                 "article_number": art_num,
                 "snapshot_date": spec["snapshot_date"],
@@ -305,8 +305,8 @@ def compute_snapshot_diff(
                     "article_number": art,
                     "from_hash": prev_map[art]["content_hash"],
                     "to_hash": curr_map[art]["content_hash"],
-                    "from_provision_id": prev_map[art]["provision_id"],
-                    "to_provision_id": curr_map[art]["provision_id"],
+                    "from_version_id": prev_map[art]["version_id"],
+                    "to_version_id": curr_map[art]["version_id"],
                 }
             )
         else:

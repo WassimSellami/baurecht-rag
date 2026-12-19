@@ -1,13 +1,13 @@
-"""Extract Passau's Werbeanlagensatzung DYNAMICALLY from Passau Stadtrecht
+"""Extract Passau's Stadtbildsatzung DYNAMICALLY from Passau Stadtrecht
 and track amendments via Passau's Amtsblatt archive.
 
-- Current text: discovered from Passau Stadtrecht page
+- Current text: discovered from Passau Stadtrecht page (excluding the 2018 visual brochure)
 - Amendments: discovered from Passau Downloadcenter (Amtsblatt PDFs)
-- Repo rule: raw PDFs saved under data/passau-werbeanlagen/ (gitignored);
+- Repo rule: raw PDFs saved under data/passau-stadtbild/ (gitignored);
   only metadata, SHA-256 hashes, and source URLs are written to JSON.
 
 Run:
-    python experiments\\extract_all_passau_werbeanlagensatzung.py
+    python ingest\\extract_all_passau_stadtbildsatzung.py
 """
 
 import hashlib
@@ -22,23 +22,22 @@ import httpx
 from bs4 import BeautifulSoup
 from pypdf import PdfReader
 
-METADATA_PATH = "data/metadata/passau_werbeanlagen_articles_metadata.json"
-RAW_DIR = "data/passau-werbeanlagen"
-LAW_ID = "passau-werbeanlagen"
+METADATA_PATH = "data/metadata/passau_stadtbild_articles_metadata.json"
+RAW_DIR = "data/passau-stadtbild"
+LAW_ID = "passau-stadtbild"
 
 STADTRECHT_URL = "https://www.passau.de/rathaus-buergerservice/politik/stadtrecht-satzungen-verordnungen/"
 DOWNLOADCENTER_URL = (
     "https://www.passau.de/rathaus-buergerservice/buergerservice/downloadcenter/"
 )
 
-# Matches "Werbeanlagensatzung" or the full official title phrasing
 KEYWORD_RE = re.compile(
-    r"werbeanlagensatzung|anlagen\s+zur\s+außenwerbung", re.IGNORECASE
+    r"stadtbildsatzung|satzung\s+zum\s+schutz\s+des\s+stadtbildes", re.IGNORECASE
 )
 AMTSBLATT_LINK_RE = re.compile(r"Amtsblatt[_-](\d{4})[_-](\d+)\.pdf", re.IGNORECASE)
 AMTSBLATT_DATE_RE = re.compile(r"vom\s+(\d{2}\.\d{2}\.\d{4})")
-HEADER_BEKANNTMACHUNG_RE = re.compile(
-    r"Amtsblatt\s+Nr\.\s*\d+(?:/\d{4})?\s+vom\s+(\d{2}\.\d{2}\.\d{4})"
+HEADER_DATE_RE = re.compile(
+    r"(?:Amtsblatt\s+Nr\.\s*\d+(?:/\d{4})?\s+vom|vom\s+Stadtrat\s+am)\s+(\d{2}\.\d{2}\.\d{4})"
 )
 
 
@@ -58,7 +57,7 @@ def load_existing_metadata() -> tuple[dict, dict, set[str]]:
 
 
 def extract_pdf_text(pdf_bytes: bytes) -> str:
-    """Extract normalized text from a PDF for deterministic hashing."""
+    """Extract normalized, de-hyphenated text from a PDF for deterministic hashing."""
     reader = PdfReader(io.BytesIO(pdf_bytes))
     chunks = [(page.extract_text() or "") for page in reader.pages]
     text = re.sub(r"-\s*\n\s*", "", "\n".join(chunks))
@@ -70,7 +69,7 @@ def compute_text_hash(text: str) -> str:
 
 
 def discover_stadtrecht_pdf(client: httpx.Client) -> tuple[str, str]:
-    """Find the current Werbeanlagensatzung PDF URL on Passau's Stadtrecht page."""
+    """Find the official Stadtbildsatzung PDF on Passau's Stadtrecht page."""
     resp = client.get(STADTRECHT_URL, timeout=60)
     resp.raise_for_status()
     soup = BeautifulSoup(resp.text, "html.parser")
@@ -78,18 +77,20 @@ def discover_stadtrecht_pdf(client: httpx.Client) -> tuple[str, str]:
     for a in soup.find_all("a", href=True):
         href = a["href"]
         label = " ".join(a.get_text(" ", strip=True).split())
-        if href.lower().endswith(".pdf") and (
-            "werbeanlagensatzung" in href.lower()
-            or "werbeanlagensatzung" in label.lower()
-        ):
+        combined = f"{href} {label}".lower()
+
+        if not href.lower().endswith(".pdf"):
+            continue
+        # Skip the illustrated 2018 brochure (visualisierteStadtbildsatzung)
+        if "visualisier" in combined:
+            continue
+        if "stadtbild" in combined:
             return (
                 urljoin(STADTRECHT_URL, href),
-                label or "Werbeanlagensatzung (Stadtrecht)",
+                label or "Satzung zum Schutz des Stadtbildes (Stadtrecht)",
             )
 
-    raise RuntimeError(
-        f"Could not find Werbeanlagensatzung PDF link on {STADTRECHT_URL}"
-    )
+    raise RuntimeError(f"Could not find Stadtbildsatzung PDF link on {STADTRECHT_URL}")
 
 
 def discover_amtsblatt_pdfs(client: httpx.Client) -> list[dict]:
@@ -160,7 +161,7 @@ if __name__ == "__main__":
 
     with httpx.Client(follow_redirects=True) as client:
         # 1. Current text from Passau Stadtrecht
-        print("Discovering current Werbeanlagensatzung from Passau Stadtrecht...")
+        print("Discovering current Stadtbildsatzung from Passau Stadtrecht...")
         try:
             pdf_url, pdf_title = discover_stadtrecht_pdf(client)
             resp = client.get(pdf_url, timeout=120)
@@ -171,8 +172,7 @@ if __name__ == "__main__":
             raw_path = os.path.join(RAW_DIR, "stadtrecht-current.pdf")
             save_raw_if_changed(raw_path, resp.content)
 
-            # Handles both "Amtsblatt Nr. 25/2013 vom 25.09.2013" and "Amtsblatt Nr. 20 vom 27.08.2025"
-            dates = HEADER_BEKANNTMACHUNG_RE.findall(pdf_text)
+            dates = HEADER_DATE_RE.findall(pdf_text)
             published_on = dates[-1] if dates else None
 
             entry = {
@@ -188,7 +188,7 @@ if __name__ == "__main__":
                 "http_status": resp.status_code,
                 "raw_file": raw_path,
                 "extraction_note": (
-                    "Current Werbeanlagensatzung PDF from Passau Stadtrecht. "
+                    "Current Stadtbildsatzung PDF from Passau Stadtrecht. "
                     "Raw PDF saved locally (gitignored); only metadata and hash committed."
                 ),
             }
@@ -204,7 +204,7 @@ if __name__ == "__main__":
             errors.append("stadtrecht-current")
 
         # 2. Scan Passau Amtsblätter for amendments
-        print("Checking Passau Amtsblatt archive for Werbeanlagensatzung amendments...")
+        print("Checking Passau Amtsblatt archive for Stadtbildsatzung amendments...")
         try:
             amtsblaetter = discover_amtsblatt_pdfs(client)
             print(f"  Found {len(amtsblaetter)} Amtsblatt PDFs on Downloadcenter")
@@ -245,7 +245,7 @@ if __name__ == "__main__":
                         "http_status": resp.status_code,
                         "raw_file": raw_path,
                         "extraction_note": (
-                            "Official Passau Amtsblatt mentioning Werbeanlagensatzung. "
+                            "Official Passau Amtsblatt mentioning Stadtbildsatzung. "
                             "Raw PDF saved locally (gitignored)."
                         ),
                     }
