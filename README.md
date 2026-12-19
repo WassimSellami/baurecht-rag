@@ -20,6 +20,18 @@ A time-aware legal knowledge graph for Bavarian building law, with agentic RAG a
 - An agentic RAG pipeline (LangGraph) that answers only from retrieved passages, verifies every citation and abstains when the law does not decide a question
 - *Dates as listed by the Bavarian building ministry, checked 17 Dec 2026.*
 
+## Local PostgreSQL store
+
+Start the PostgreSQL 16 + pgvector database with `docker compose up -d`. On a new
+database volume, Compose initializes the schema and jurisdiction/law seed data from
+`store/`; run the store tests with `python -m pytest tests/test_store_schema.py`.
+The default credentials in Compose are for local development only.
+
+The Compose image is PostgreSQL 16. If the existing `pgdata` volume was created by
+the previous PostgreSQL 17 configuration, back it up and migrate it with
+`pg_dump`/`pg_restore` before starting PostgreSQL 16. Do not remove the volume to
+resolve a version mismatch; it may contain local law data.
+
 ## Sources and licences
 
 See [docs/sources.md](docs/sources.md). The licence notes there are a reading of the sites' terms and of § 5 UrhG, not legal advice.

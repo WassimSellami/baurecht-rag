@@ -1,6 +1,6 @@
 services:
   db:
-    image: pgvector/pgvector:pg17
+    image: pgvector/pgvector:pg16
     container_name: baurecht-db
     environment:
       POSTGRES_USER: baurecht
@@ -11,6 +11,8 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./docker/initdb:/docker-entrypoint-initdb.d:ro
+      - ./store/schema.sql:/docker-entrypoint-initdb.d/002_schema.sql:ro
+      - ./store/seed_places_and_laws.sql:/docker-entrypoint-initdb.d/003_seed_places_and_laws.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U baurecht -d baurecht"]
       interval: 5s
