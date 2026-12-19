@@ -22,7 +22,7 @@ import httpx
 from bs4 import BeautifulSoup
 from pypdf import PdfReader
 
-METADATA_PATH = "experiments/passau_stadtbild_articles_metadata.json"
+METADATA_PATH = "data/metadata/passau_stadtbild_articles_metadata.json"
 RAW_DIR = "data/passau-stadtbild"
 LAW_ID = "passau-stadtbild"
 

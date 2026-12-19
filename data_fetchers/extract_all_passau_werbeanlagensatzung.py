@@ -22,7 +22,7 @@ import httpx
 from bs4 import BeautifulSoup
 from pypdf import PdfReader
 
-METADATA_PATH = "experiments/passau_werbeanlagen_articles_metadata.json"
+METADATA_PATH = "data/metadata/passau_werbeanlagen_articles_metadata.json"
 RAW_DIR = "data/passau-werbeanlagen"
 LAW_ID = "passau-werbeanlagen"
 

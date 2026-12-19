@@ -11,7 +11,7 @@ import httpx
 from bs4 import BeautifulSoup
 from pypdf import PdfReader
 
-METADATA_PATH = "experiments/passau_stpls_articles_metadata.json"
+METADATA_PATH = "data/metadata/passau_stpls_articles_metadata.json"
 RAW_DIR = "data/passau-stpls"
 LAW_ID = "passau-stpls"
 

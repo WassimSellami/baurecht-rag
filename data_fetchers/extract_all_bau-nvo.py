@@ -17,7 +17,7 @@ from law_extractor_common import (
 )
 
 LAW_ID = "bau-nvo"
-METADATA_PATH = "experiments/bau_nvo_articles_metadata.json"
+METADATA_PATH = "data/metadata/bau_nvo_articles_metadata.json"
 HTML_OUTPUT_DIR = f"data/{LAW_ID}"
 BAUNVO_IDENTIFIER = "baunvo"
 BASE_URL = "https://www.gesetze-im-internet.de"
