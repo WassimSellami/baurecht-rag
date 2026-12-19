@@ -1,0 +1,470 @@
+"""Populate PostgreSQL with all 5 local laws from data/ and data/metadata/.
+
+Zero network calls. Compatible with store/schema.sql (append-only + gist exclusion).
+
+Run:
+    python -m ingest.load_all --dry-run
+    python -m ingest.load_all --apply
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import unicodedata
+from collections import Counter
+from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
+
+from bs4 import BeautifulSoup
+from pypdf import PdfReader
+
+ROOT = Path(__file__).resolve().parents[1]
+DATA_DIR = ROOT / "data"
+META_DIR = DATA_DIR / "metadata"
+
+DEFAULT_DATABASE_URL = "postgresql://baurecht:baurecht@localhost:5432/baurecht"
+
+# Verify these two dates against your local BauNVO file and data/baybo/BayBO.html
+BAUNVO_VALID_FROM = date(2023, 7, 7)
+BAYBO_CURRENT_VALID_FROM = date(2026, 4, 1)
+
+PLACES_SEED = [
+    ("de", "Deutschland", "federal", None, None),
+    ("de-by", "Bayern", "state", None, "de"),
+    ("de-by-passau", "Stadt Passau", "municipal", "09262000", "de-by"),
+]
+
+LAWS_SEED = [
+    ("de/baunvo", "BauNVO", "Baunutzungsverordnung", "federal", "Bund", "de"),
+    (
+        "by/baybo",
+        "BayBO",
+        "Bayerische Bauordnung",
+        "state",
+        "Freistaat Bayern",
+        "de-by",
+    ),
+    (
+        "by-passau/stpls",
+        "StplS",
+        "Stellplatzsatzung der Stadt Passau",
+        "municipal",
+        "Stadt Passau",
+        "de-by-passau",
+    ),
+    (
+        "by-passau/werbeanlagen",
+        "Werbeanlagensatzung",
+        "Werbeanlagensatzung der Stadt Passau",
+        "municipal",
+        "Stadt Passau",
+        "de-by-passau",
+    ),
+    (
+        "by-passau/stadtbild",
+        "Stadtbildsatzung",
+        "Satzung zum Schutz des Stadtbildes Passau",
+        "municipal",
+        "Stadt Passau",
+        "de-by-passau",
+    ),
+]
+
+HTML_BODY_SELECTORS = (
+    "div.docLayoutText",
+    "div.cont",
+    "div#content",
+    "div.jnhtml",
+    "article",
+    "main",
+)
+
+BAYBO_ART_RE = re.compile(r"(?m)^\s*Art\.\s*(\d+[a-z]?)(?:\[\d+\])?\b")
+SECTION_RE = re.compile(r"(?m)^\s*§\s*(\d+[a-z]?)\b")
+
+
+@dataclass(frozen=True)
+class VersionRecord:
+    law_id: str
+    provision_id: str
+    article_number: str
+    title: str | None
+    version_id: str
+    text: str
+    valid_from: date
+    valid_to: date | None
+    source_published_on: date | None
+    effective_date_verified: bool
+    content_hash: str
+    source_url: str
+
+
+def read_json(path: Path) -> dict:
+    return json.loads(path.read_text(encoding="utf-8-sig"))
+
+
+def normalize_text(text: str) -> str:
+    text = unicodedata.normalize("NFC", text)
+    text = re.sub(r"-\s*\n\s*", "", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def sha256_text(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def parse_german_or_iso_date(raw: str | None) -> date | None:
+    if not raw:
+        return None
+    raw = raw.strip()
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw):
+        return date.fromisoformat(raw)
+    m = re.fullmatch(r"(\d{2})\.(\d{2})\.(\d{4})", raw)
+    if m:
+        return date(int(m.group(3)), int(m.group(2)), int(m.group(1)))
+    return None
+
+
+def extract_html_body(html_path: Path) -> str:
+    html = html_path.read_text(encoding="utf-8", errors="replace")
+    soup = BeautifulSoup(html, "html.parser")
+    container = None
+    for sel in HTML_BODY_SELECTORS:
+        container = soup.select_one(sel)
+        if container is not None:
+            break
+    if container is None:
+        container = soup.body or soup
+    for tag in container.select(
+        "script, style, nav, header, footer, noscript, input, form"
+    ):
+        tag.decompose()
+    return normalize_text(container.get_text(separator=" "))
+
+
+def extract_pdf_text(pdf_path: Path) -> str:
+    reader = PdfReader(str(pdf_path))
+    return "\n".join((page.extract_text() or "") for page in reader.pages)
+
+
+def resolve_local_path(raw_file: str) -> Path:
+    return (ROOT / raw_file.replace("\\", "/")).resolve()
+
+
+# ---------------------------------------------------------------------------
+# Adapters (one per local source format)
+# ---------------------------------------------------------------------------
+def load_baunvo() -> list[VersionRecord]:
+    meta_path = META_DIR / "bau_nvo_articles_metadata.json"
+    if not meta_path.is_file():
+        return []
+
+    records: list[VersionRecord] = []
+    for item in read_json(meta_path).get("articles", []):
+        sec_num = str(item["suffix"]).strip()
+        html_path = resolve_local_path(item["raw_file"])
+        if not html_path.is_file():
+            continue
+        text = extract_html_body(html_path)
+        if not text:
+            continue
+        provision_id = f"de/baunvo/sec-{sec_num}"
+        records.append(
+            VersionRecord(
+                law_id="de/baunvo",
+                provision_id=provision_id,
+                article_number=sec_num,
+                title=item.get("title"),
+                version_id=f"{provision_id}/{BAUNVO_VALID_FROM.isoformat()}",
+                text=text,
+                valid_from=BAUNVO_VALID_FROM,
+                valid_to=None,
+                source_published_on=parse_german_or_iso_date(
+                    item.get("source_published_on")
+                ),
+                effective_date_verified=True,
+                content_hash=sha256_text(text),
+                source_url=item["url"],
+            )
+        )
+    return records
+
+
+def load_baybo_current() -> list[VersionRecord]:
+    meta_path = META_DIR / "baybo_articles_metadata.json"
+    if not meta_path.is_file():
+        return []
+
+    records: list[VersionRecord] = []
+    for item in read_json(meta_path).get("articles", []):
+        suffix = str(item["suffix"]).strip()
+        if suffix == "BayBO" or not suffix.startswith("BayBO-"):
+            continue
+        art_num = suffix.removeprefix("BayBO-")
+        html_path = resolve_local_path(item["raw_file"])
+        if not html_path.is_file():
+            continue
+        text = extract_html_body(html_path)
+        if not text:
+            continue
+        provision_id = f"by/baybo/art-{art_num}"
+        records.append(
+            VersionRecord(
+                law_id="by/baybo",
+                provision_id=provision_id,
+                article_number=art_num,
+                title=item.get("title"),
+                version_id=f"{provision_id}/{BAYBO_CURRENT_VALID_FROM.isoformat()}",
+                text=text,
+                valid_from=BAYBO_CURRENT_VALID_FROM,
+                valid_to=None,
+                source_published_on=None,
+                effective_date_verified=True,
+                content_hash=sha256_text(text),
+                source_url=item["url"],
+            )
+        )
+    return records
+
+
+def load_baybo_snapshots() -> tuple[list[VersionRecord], list[str]]:
+    meta_path = META_DIR / "baybo_snapshots_metadata.json"
+    if not meta_path.is_file():
+        return [], []
+
+    records: list[VersionRecord] = []
+    skipped_snapshots: list[str] = []
+
+    for snap in read_json(meta_path).get("snapshots", []):
+        snap_date = snap["snapshot_date"]
+        if snap.get("source_status") != "ok":
+            skipped_snapshots.append(f"{snap_date} ({snap.get('source_status')})")
+            continue
+
+        pdf_path = DATA_DIR / "baybo" / "snapshots" / f"baybo_{snap_date}.pdf"
+        if not pdf_path.is_file():
+            skipped_snapshots.append(f"{snap_date} (pdf missing at {pdf_path.name})")
+            continue
+
+        full_text = extract_pdf_text(pdf_path)
+        matches = list(BAYBO_ART_RE.finditer(full_text))
+        articles: dict[str, str] = {}
+        for idx, m in enumerate(matches):
+            art_num = m.group(1)
+            base_num = int(re.match(r"\d+", art_num).group())
+            if base_num < 1 or base_num > 84:
+                continue
+            start = m.start()
+            end = matches[idx + 1].start() if idx + 1 < len(matches) else len(full_text)
+            body = normalize_text(full_text[start:end])
+            if art_num not in articles or len(body) > len(articles[art_num]):
+                articles[art_num] = body
+
+        v_from = date.fromisoformat(snap["valid_from"])
+        v_to = date.fromisoformat(snap["valid_to"]) if snap.get("valid_to") else None
+        source_url = snap.get("source_url") or f"local://{pdf_path.name}"
+
+        for art_num, body in articles.items():
+            provision_id = f"by/baybo/art-{art_num}"
+            records.append(
+                VersionRecord(
+                    law_id="by/baybo",
+                    provision_id=provision_id,
+                    article_number=art_num,
+                    title=f"BayBO Art. {art_num}",
+                    version_id=f"{provision_id}/{v_from.isoformat()}",
+                    text=body,
+                    valid_from=v_from,
+                    valid_to=v_to,
+                    source_published_on=None,
+                    effective_date_verified=bool(
+                        snap.get("effective_date_verified", False)
+                    ),
+                    content_hash=sha256_text(body),
+                    source_url=source_url,
+                )
+            )
+    return records, skipped_snapshots
+
+
+def load_passau_statute(
+    meta_filename: str, law_id: str
+) -> tuple[list[VersionRecord], int]:
+    meta_path = META_DIR / meta_filename
+    if not meta_path.is_file():
+        return [], 0
+
+    records: list[VersionRecord] = []
+    amtsblatt_skipped = 0
+
+    for item in read_json(meta_path).get("articles", []):
+        suffix = str(item["suffix"])
+        if suffix.startswith("amtsblatt-"):
+            amtsblatt_skipped += 1
+            continue
+        if suffix != "stadtrecht-current":
+            continue
+
+        pdf_path = resolve_local_path(item["raw_file"])
+        if not pdf_path.is_file():
+            continue
+
+        full_text = extract_pdf_text(pdf_path)
+        pub_date = parse_german_or_iso_date(item.get("source_published_on"))
+        v_from = pub_date or date.fromisoformat(item["fetched_at"][:10])
+
+        matches = list(SECTION_RE.finditer(full_text))
+        sections: dict[str, str] = {}
+        for idx, m in enumerate(matches):
+            sec_num = m.group(1)
+            start = m.start()
+            end = matches[idx + 1].start() if idx + 1 < len(matches) else len(full_text)
+            body = normalize_text(full_text[start:end])
+            if sec_num not in sections or len(body) > len(sections[sec_num]):
+                sections[sec_num] = body
+
+        if not sections:
+            sections = {"full": normalize_text(full_text)}
+
+        for sec_num, body in sections.items():
+            if not body:
+                continue
+            provision_id = f"{law_id}/sec-{sec_num}"
+            records.append(
+                VersionRecord(
+                    law_id=law_id,
+                    provision_id=provision_id,
+                    article_number=sec_num,
+                    title=item.get("title"),
+                    version_id=f"{provision_id}/{v_from.isoformat()}",
+                    text=body,
+                    valid_from=v_from,
+                    valid_to=None,
+                    source_published_on=pub_date,
+                    effective_date_verified=pub_date is not None,
+                    content_hash=sha256_text(body),
+                    source_url=item["url"],
+                )
+            )
+    return records, amtsblatt_skipped
+
+
+# ---------------------------------------------------------------------------
+# Database writer
+# ---------------------------------------------------------------------------
+def apply_to_db(records: list[VersionRecord], database_url: str) -> Counter:
+    import psycopg
+
+    counts: Counter = Counter()
+    with psycopg.connect(database_url) as conn:
+        for place in PLACES_SEED:
+            conn.execute(
+                """INSERT INTO places (id, name, level, municipality_key, parent_id)
+                   VALUES (%s, %s, %s, %s, %s) ON CONFLICT (id) DO NOTHING""",
+                place,
+            )
+        for law in LAWS_SEED:
+            conn.execute(
+                """INSERT INTO laws (id, short_name, title, level, issuer, place_id)
+                   VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (id) DO NOTHING""",
+                law,
+            )
+
+        for r in records:
+            conn.execute(
+                """INSERT INTO provisions (id, law_id, article_number, title)
+                   VALUES (%s, %s, %s, %s) ON CONFLICT (id) DO NOTHING""",
+                (r.provision_id, r.law_id, r.article_number, r.title),
+            )
+            inserted = conn.execute(
+                """INSERT INTO provision_versions (
+                       version_id, provision_id, text, valid_from, valid_to,
+                       source_published_on, effective_date_verified, content_hash, source_url
+                   ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                   ON CONFLICT (version_id) DO NOTHING RETURNING version_id""",
+                (
+                    r.version_id,
+                    r.provision_id,
+                    r.text,
+                    r.valid_from,
+                    r.valid_to,
+                    r.source_published_on,
+                    r.effective_date_verified,
+                    r.content_hash,
+                    r.source_url,
+                ),
+            ).fetchone()
+            counts["inserted" if inserted else "already_present"] += 1
+
+    return counts
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Load all 5 local laws into PostgreSQL."
+    )
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Parse local files and report counts only",
+    )
+    mode.add_argument(
+        "--apply", action="store_true", help="Seed places/laws and insert all versions"
+    )
+    args = parser.parse_args()
+
+    baunvo = load_baunvo()
+    baybo_curr = load_baybo_current()
+    baybo_snaps, skipped_snaps = load_baybo_snapshots()
+    stpls, stpls_ab = load_passau_statute(
+        "passau_stpls_articles_metadata.json", "by-passau/stpls"
+    )
+    werbe, werbe_ab = load_passau_statute(
+        "passau_werbeanlagen_articles_metadata.json", "by-passau/werbeanlagen"
+    )
+    stadt, stadt_ab = load_passau_statute(
+        "passau_stadtbild_articles_metadata.json", "by-passau/stadtbild"
+    )
+
+    all_records = baunvo + baybo_snaps + baybo_curr + stpls + werbe + stadt
+
+    print("Local corpus parsed (zero network calls):")
+    print(
+        f"  - de/baunvo (HTML, from {BAUNVO_VALID_FROM}):          {len(baunvo)} versions"
+    )
+    print(f"  - by/baybo (snapshots PDF):                {len(baybo_snaps)} versions")
+    print(
+        f"  - by/baybo (current HTML, from {BAYBO_CURRENT_VALID_FROM}):  {len(baybo_curr)} versions"
+    )
+    print(
+        f"  - by-passau/stpls (PDF):                   {len(stpls)} versions (skipped {stpls_ab} Amtsblatt hits)"
+    )
+    print(
+        f"  - by-passau/werbeanlagen (PDF):            {len(werbe)} versions (skipped {werbe_ab} Amtsblatt hits)"
+    )
+    print(
+        f"  - by-passau/stadtbild (PDF):               {len(stadt)} versions (skipped {stadt_ab} Amtsblatt hits)"
+    )
+    if skipped_snaps:
+        print(
+            f"  - Missing BayBO snapshots:                 {', '.join(skipped_snaps)}"
+        )
+    print(f"  - Total versions ready:                    {len(all_records)}")
+
+    if args.dry_run:
+        print("\nDry run complete. PostgreSQL was not modified.")
+        return
+
+    db_url = os.environ.get("DATABASE_URL", DEFAULT_DATABASE_URL)
+    counts = apply_to_db(all_records, db_url)
+    print(f"\nPostgreSQL load complete: {dict(counts)}")
+
+
+if __name__ == "__main__":
+    main()
