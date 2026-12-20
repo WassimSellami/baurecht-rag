@@ -62,3 +62,14 @@ $$;
 CREATE TRIGGER provision_versions_append_only
 BEFORE UPDATE OR DELETE ON provision_versions
 FOR EACH ROW EXECUTE FUNCTION reject_provision_version_mutation();
+
+CREATE TABLE graph_edges (
+    id                BIGSERIAL PRIMARY KEY,
+    source_id         TEXT NOT NULL,          -- e.g. 'by/baybo/art-57/2026-04-01' or 'by-passau/stpls'
+    edge_type         TEXT NOT NULL,          -- 'refers_to' | 'based_on' | 'about'
+    target_id         TEXT NOT NULL,          -- e.g. 'by/baybo/art-6' or 'by/baybo/art-81'
+    raw_citation      TEXT,                   -- exact matched snippet, e.g. 'Art. 79 Abs. 1 Ziffer 8 BayBO'
+    extraction_method TEXT NOT NULL,          -- 'regex' | 'llm' | 'manual'
+    verified          BOOLEAN DEFAULT FALSE,
+    UNIQUE (source_id, edge_type, target_id, raw_citation)
+);
