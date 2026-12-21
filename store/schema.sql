@@ -50,16 +50,30 @@ CREATE TABLE provision_versions (
 CREATE INDEX idx_pv_provision_dates ON provision_versions (provision_id, valid_from, valid_to);
 CREATE INDEX idx_pv_content_hash ON provision_versions (content_hash);
 
-CREATE TABLE provision_embeddings (
-    version_id TEXT NOT NULL REFERENCES provision_versions(version_id),
+CREATE TABLE provision_chunks (
+    chunk_id          TEXT PRIMARY KEY,
+    version_id        TEXT NOT NULL REFERENCES provision_versions(version_id),
+    ordinal           INTEGER NOT NULL,
+    parent_provision_id TEXT NOT NULL REFERENCES provisions(id),
+    citation          TEXT NOT NULL,
+    chunk_type        TEXT NOT NULL CHECK (chunk_type IN ('provision', 'paragraph', 'item')),
+    chunk_label       TEXT,
+    text              TEXT NOT NULL,
+    UNIQUE (version_id, ordinal)
+);
+
+CREATE INDEX idx_provision_chunks_version ON provision_chunks (version_id, ordinal);
+
+CREATE TABLE passage_embeddings (
+    passage_id TEXT NOT NULL REFERENCES provision_chunks(chunk_id),
     model_id   TEXT NOT NULL,
     embedding  vector(1024) NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    PRIMARY KEY (version_id, model_id)
+    PRIMARY KEY (passage_id, model_id)
 );
 
-CREATE INDEX idx_provision_embeddings_hnsw
-    ON provision_embeddings USING hnsw (embedding vector_cosine_ops);
+CREATE INDEX idx_passage_embeddings_hnsw
+    ON passage_embeddings USING hnsw (embedding vector_cosine_ops);
 
 CREATE FUNCTION reject_provision_version_mutation()
 RETURNS TRIGGER

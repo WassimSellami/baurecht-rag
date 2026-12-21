@@ -1,46 +1,80 @@
 # BaurechtRAG
 
-A time-aware legal knowledge graph for Bavarian building law, with agentic RAG and a read-only MCP server. 
+A time-aware Bavarian building-law corpus with a local PostgreSQL retrieval UI.
 
-> **Not affiliated with kibaudi.** **Not legal advice.** Answers are AI-generated and are no substitute for a professional legal opinion. This is a developer tool, not an official or complete source of law.
+> **Not affiliated with kibaudi.** **Not legal advice.** Search results are not a substitute for a professional legal opinion. This is a developer tool, not an official or complete source of law.
 
-## Scope (v1)
+## Corpus and implemented features
 
-- Bayerische Bauordnung (BayBO) "in force from":
-  - 1 Jan 2025 — *reconstructed from amending laws, not yet verified*
-  - 1 Aug 2025 — *reconstructed from amending laws, not yet verified*
-  - 1 Oct 2025
-  - 1 Jan 2026
-  - 1 Apr 2026
-  - *BayBO changes quickly. The ministry page I fetched is cached from 29 Sep 2025 but already shows 2026 content, so re-check it before each release.*
-- Federal Baunutzungsverordnung (BauNVO)
-- Three Passau statutes: Stellplatzsatzung, Werbeanlagensatzung, Stadtbildsatzung
-- A knowledge graph linking provisions by `refers_to`, `amended_by`, `supersedes`, `based_on`, `applies_in` and `about`
-- Seven read-only MCP tools, including `check_citation` for stale-citation detection
-- An agentic RAG pipeline (LangGraph) that answers only from retrieved passages, verifies every citation and abstains when the law does not decide a question
-- *Dates as listed by the Bavarian building ministry, checked 17 Dec 2026.*
+- The local corpus loader supports BayBO, BauNVO, and three Passau statutes:
+  Stellplatzsatzung, Werbeanlagensatzung, and Stadtbildsatzung.
+- PostgreSQL stores dated provision versions and graph edges. The graph builder
+  extracts `refers_to` and `based_on` edges and derives `supersedes` edges.
+- The runnable retrieval interface is a loopback-only browser UI. The
+  `agent/` and `mcp_server/` packages are placeholders; they do not currently
+  provide an agent workflow or MCP tools.
+- This is a developer retrieval aid, not legal advice or an official or
+  complete source of law.
 
 ## Local PostgreSQL store
 
 Start the PostgreSQL 16 database with `docker compose up -d`. On a new
-database volume, Compose initializes the schema and jurisdiction/law seed data from
-`store/`; run the store tests with `python -m pytest tests/test_store_schema.py`.
-The default credentials in Compose are for local development only.
+database volume, Compose initializes the schema and jurisdiction/law seed data
+from `store/`. The default credentials in Compose are for local development only.
 
-Dense search uses local BGE-M3 embeddings. For an existing database volume, apply
-`store/migrations/001_dense_embeddings.sql` once, then run
-`python -m store.embed_provisions --dry-run` and
-`python -m store.embed_provisions --apply`. The first apply downloads BGE-M3 if it
-is not already cached. `search_law_hybrid` combines BM25 and dense rankings using
-reciprocal rank fusion and prioritizes exact citation matches.
+Retrieval ranks legal paragraphs and numbered items independently, falling back
+to the whole provision when it has no identifiable subdivisions. BM25 searches
+all materialized passages; local BGE-M3 searches the passages with vectors. The
+two lists are fused with reciprocal rank fusion, expanded through relevant
+`refers_to` and `based_on` graph edges, then relevance-reranked. Exact
+citation-only searches use direct provision lookup; a citation inside a broader
+question does not receive a ranking override. The UI shows the matching passage
+and lets you open its full parent provision.
+Comparison questions retrieve each side independently before merging results,
+with provision-title matches prioritized over incidental mentions in body text.
+
+The repository keeps only the SQL files used to initialize a fresh database:
+the vector extension, `store/schema.sql`, and jurisdiction/law seed data.
+Compose runs them only when PostgreSQL initializes an empty volume. Existing
+volumes are not changed automatically, and this repository does not ship
+upgrade migrations for them; do not delete a volume to pick up schema changes.
+
+After the tables exist, materialize passage chunks and embed any missing
+passages with the existing BGE-M3 model:
+
+```powershell
+python -m pip install -e ".[embeddings]"
+python -m store.embed_provisions --dry-run
+python -m store.embed_provisions --apply
+```
+
+The first apply downloads BGE-M3 if it is not already cached. It adds or updates
+passage rows and inserts missing passage vectors; it does not delete law
+versions. If graph edges are not already populated, preview and then add them with:
+
+```powershell
+python -m graph.build_graph --dry-run
+python -m graph.build_graph --apply
+```
 
 Run the local retrieval search box with `python -m search_ui.server`, then open
 `http://127.0.0.1:8765`. It queries the local database and displays passages with
 their law, version, validity dates and source. The UI binds to loopback only; do
 not expose it on a network. Retrieved law text is rendered locally and is not
 stored in the repository.
-Searches use only the question, across all dates, places, and law levels, and
-return five passages by default. No date or place filter is applied.
+The UI returns five passages by default. An optional exact date and place ID can
+be supplied; a place search includes its parent jurisdictions. The explicit UI
+date takes precedence over a date in the question. Otherwise, full dates in
+`YYYY-MM-DD`, `DD.MM.YYYY`, or written German form (for example, `1. Januar
+2025`) are used as a fallback and removed from the ranked search text. A bare
+year is not interpreted as an arbitrary day: the UI uses today's date, removes
+the year from the search text, and displays a notice. The effective date is
+always shown.
+
+The UI reports partial embedding coverage and continues with keyword search for
+unembedded passages. If BGE-M3 is unavailable, it shows a degraded-mode notice
+and returns keyword/graph results. An empty relevant result is reported
+separately from missing corpus coverage.
 
 The Compose image is PostgreSQL 16. If the existing `pgdata` volume was created by
 the previous PostgreSQL 17 configuration, back it up and migrate it with

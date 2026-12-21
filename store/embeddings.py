@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import os
-from functools import lru_cache
 from math import sqrt
+from threading import Lock
 from typing import TYPE_CHECKING, Protocol
 
 MODEL_ID = "BAAI/bge-m3"
@@ -16,6 +16,10 @@ _MAX_PAYLOAD_TOKENS = MAX_SEQUENCE_LENGTH - 2
 if TYPE_CHECKING:
     from sentence_transformers import SentenceTransformer
 
+_MODEL_LOCK = Lock()
+_ENCODE_LOCK = Lock()
+_MODEL: SentenceTransformer | None = None
+
 
 class _Tokenizer(Protocol):
     def encode(self, text: str, *, add_special_tokens: bool = ...) -> list[int]: ...
@@ -26,14 +30,18 @@ class _Tokenizer(Protocol):
         ...
 
 
-@lru_cache(maxsize=1)
 def _model() -> SentenceTransformer:
-    os.environ.setdefault("USE_TF", "0")
-    from sentence_transformers import SentenceTransformer
+    global _MODEL
+    if _MODEL is None:
+        with _MODEL_LOCK:
+            if _MODEL is None:
+                os.environ.setdefault("USE_TF", "0")
+                from sentence_transformers import SentenceTransformer
 
-    model = SentenceTransformer(MODEL_ID)
-    model.max_seq_length = MAX_SEQUENCE_LENGTH
-    return model
+                model = SentenceTransformer(MODEL_ID)
+                model.max_seq_length = MAX_SEQUENCE_LENGTH
+                _MODEL = model
+    return _MODEL
 
 
 def _chunks(text: str, tokenizer: _Tokenizer) -> list[tuple[str, int]]:
@@ -74,13 +82,14 @@ def encode_texts(texts: list[str], batch_size: int = 16) -> list[list[float]]:
             chunks.append(chunk)
             owners.append((owner, weight))
 
-    vectors = model.encode(
-        chunks,
-        batch_size=batch_size,
-        convert_to_numpy=True,
-        normalize_embeddings=True,
-        show_progress_bar=False,
-    )
+    with _ENCODE_LOCK:
+        vectors = model.encode(
+            chunks,
+            batch_size=batch_size,
+            convert_to_numpy=True,
+            normalize_embeddings=True,
+            show_progress_bar=False,
+        )
     if vectors.shape[1] != EMBEDDING_DIMENSIONS:
         raise ValueError(
             f"{MODEL_ID} returned {vectors.shape[1]} dimensions; "

@@ -23,6 +23,17 @@
           <textarea id="query" name="query" rows="2" required aria-label="Search query"
             placeholder="e.g. Darf ein Carport in Passau ohne Baugenehmigung errichtet werden?"></textarea>
 
+          <div class="scope-fields">
+            <label>
+              Effective date
+              <input id="as-of" name="as_of" type="date">
+            </label>
+            <label>
+              Place ID
+              <input id="place" name="place" type="text" maxlength="128"
+                placeholder="e.g. de-by-passau">
+            </label>
+          </div>
           <div class="form-footer">
             <button id="submit" type="submit">
               <span>Search passages</span>

@@ -18,9 +18,14 @@ DEFAULT_DATABASE_URL = "postgresql://baurecht:baurecht@localhost:5432/baurecht"
 
 # Matches e.g. "Art. 79 Abs. 1 Ziffer 8 BayBO", "Art. 6", "§ 12 Abs. 2 BauNVO", "§ 4"
 CITATION_RE = re.compile(
-    r"\b(?P<kind>Art\.|§)\s*(?P<num>\d+[a-z]?)"
+    r"(?<![\w])(?:"
+    r"(?P<law_first>BayBO|BauNVO|BauGB|StplS|Werbeanlagensatzung|Stadtbildsatzung)"
+    r"\s+(?P<kind_first>Art\.|§)\s*(?P<num_first>\d+[a-z]?)"
     r"(?:\s*(?:Abs\.|Satz|Nr\.|Ziffer)\s*\d+[a-z]?)*"
-    r"(?:\s+(?P<law>BayBO|BauNVO|BauGB|StplS|Werbeanlagensatzung|Stadtbildsatzung))?\b"
+    r"|(?P<kind>Art\.|§)\s*(?P<num>\d+[a-z]?)"
+    r"(?:\s*(?:Abs\.|Satz|Nr\.|Ziffer)\s*\d+[a-z]?)*"
+    r"(?:\s+(?P<law>BayBO|BauNVO|BauGB|StplS|Werbeanlagensatzung|Stadtbildsatzung))?"
+    r")\b"
 )
 
 LAW_NAME_TO_ID = {
@@ -69,8 +74,11 @@ def build_edges(database_url: str, apply: bool) -> None:
             by_provision[provision_id].append(version_id)
 
             for m in CITATION_RE.finditer(text or ""):
+                kind = m.group("kind_first") or m.group("kind")
+                number = m.group("num_first") or m.group("num")
+                explicit_law = m.group("law_first") or m.group("law")
                 target = resolve_target(
-                    m.group("kind"), m.group("num"), m.group("law"), law_id
+                    kind, number, explicit_law, law_id
                 )
                 if not target or target not in valid_provisions:
                     out_of_corpus += 1
@@ -81,8 +89,8 @@ def build_edges(database_url: str, apply: bool) -> None:
                 raw = m.group(0).strip()
                 edges.add((version_id, "refers_to", target, raw, "regex"))
 
-                # Municipal statute citing Art. 81 BayBO -> based_on edge
-                if law_id.startswith("by-passau/") and target == "by/baybo/art-81":
+                # Municipal citations to state law are enabling/basis relationships.
+                if law_id.startswith("by-passau/") and target.startswith("by/"):
                     edges.add((law_id, "based_on", target, raw, "regex"))
 
         # Derive supersedes edges from chronological valid_from order

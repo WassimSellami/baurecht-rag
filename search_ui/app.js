@@ -1,5 +1,7 @@
 const form = document.querySelector("#search-form");
 const queryInput = document.querySelector("#query");
+const asOfInput = document.querySelector("#as-of");
+const placeInput = document.querySelector("#place");
 const submitButton = document.querySelector("#submit");
 const statusMessage = document.querySelector("#status");
 const resultCount = document.querySelector("#result-count");
@@ -31,8 +33,21 @@ function appendResult(result, index) {
   addTextElement(top, "span", "rank", `#${index + 1}`);
   article.append(top);
 
-  addTextElement(article, "h3", "provision-title", result.title || result.provision_id);
-  addTextElement(article, "p", "provision-id", result.provision_id);
+  addTextElement(article, "h3", "provision-title", result.citation);
+  addTextElement(
+    article,
+    "p",
+    "provision-id",
+    `Parent provision: ${result.provision_id}${result.title ? ` · ${result.title}` : ""}`,
+  );
+  if (result.originating_hit) {
+    addTextElement(
+      article,
+      "p",
+      "graph-origin",
+      `Linked from ${result.originating_hit} via ${result.edge_type}`,
+    );
+  }
 
   const details = document.createElement("div");
   details.className = "version-details";
@@ -50,9 +65,16 @@ function appendResult(result, index) {
   passage.textContent = result.text;
   article.append(passage);
 
+  const parent = document.createElement("details");
+  parent.className = "parent-provision";
+  addTextElement(parent, "summary", "", "Open full parent provision");
+  const parentText = document.createElement("p");
+  parentText.textContent = result.parent_text;
+  parent.append(parentText);
+  article.append(parent);
+
   const footer = document.createElement("div");
   footer.className = "card-footer";
-  addTextElement(footer, "span", "score", `Hybrid score ${Number(result.rank).toFixed(5)}`);
   if (result.source_url) {
     try {
       const source = new URL(result.source_url);
@@ -85,6 +107,8 @@ form.addEventListener("submit", async (event) => {
 
   const payload = {
     query: queryInput.value,
+    as_of: asOfInput.value || null,
+    place: placeInput.value.trim() || null,
   };
 
   try {
@@ -100,11 +124,22 @@ form.addEventListener("submit", async (event) => {
 
     data.results.forEach(appendResult);
     resultCount.textContent = `${data.results.length} passages`;
-    statusMessage.hidden = data.results.length > 0;
-    statusMessage.textContent = data.results.length
-      ? ""
-      : "No matching passages for this question.";
-    statusMessage.className = "status";
+    const source = {
+      provided: "selected",
+      question: "from question",
+      today: "today (no date specified)",
+      ambiguous_year: "today (year-only date ignored)",
+    }[data.as_of_source] || data.as_of_source;
+    const dateLine = `Effective date: ${data.effective_as_of} (${source})`;
+    const placeLine = data.place ? ` · Place scope: ${data.place} and parent jurisdictions` : "";
+    const stateMessage = data.state === "no_relevant_passage"
+      ? "No relevant passage found."
+      : "";
+    statusMessage.textContent = [dateLine + placeLine, data.notice, stateMessage]
+      .filter(Boolean)
+      .join(" ");
+    statusMessage.hidden = false;
+    statusMessage.className = data.notice ? "status is-warning" : "status";
   } catch (error) {
     statusMessage.hidden = false;
     statusMessage.textContent = error.message;

@@ -5,20 +5,64 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import re
 from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import TypedDict
+from typing import Literal, TypedDict
 from urllib.parse import urlsplit
 
 import psycopg
 
-from store.queries import DenseSearchUnavailableError, SearchResult, search_law_hybrid
+from store.queries import HybridSearchDetails, SearchResult, search_law_hybrid_detailed
 
 _LOG = logging.getLogger(__name__)
 _STATIC_DIR = Path(__file__).resolve().parent
 _MAX_REQUEST_BYTES = 16_384
 _MAX_RESULTS = 25
+_ISO_DATE_RE = re.compile(
+    r"(?<!\d)(?P<year>(?:18|19|20|21)\d{2})-(?P<month>\d{1,2})-"
+    r"(?P<day>\d{1,2})(?!\d)"
+)
+_GERMAN_DATE_RE = re.compile(
+    r"(?<!\d)(?P<day>\d{1,2})\.(?P<month>\d{1,2})\."
+    r"(?P<year>(?:18|19|20|21)\d{2})(?!\d)"
+)
+_MONTH_NUMBERS = {
+    "januar": 1,
+    "jan": 1,
+    "februar": 2,
+    "feb": 2,
+    "märz": 3,
+    "maerz": 3,
+    "april": 4,
+    "apr": 4,
+    "mai": 5,
+    "juni": 6,
+    "jun": 6,
+    "juli": 7,
+    "jul": 7,
+    "august": 8,
+    "aug": 8,
+    "september": 9,
+    "sept": 9,
+    "sep": 9,
+    "oktober": 10,
+    "okt": 10,
+    "november": 11,
+    "nov": 11,
+    "dezember": 12,
+    "dez": 12,
+}
+_WRITTEN_GERMAN_DATE_RE = re.compile(
+    r"(?<!\d)(?P<day>\d{1,2})\.?\s+"
+    r"(?P<month>januar|jan|februar|feb|märz|maerz|april|apr|mai|"
+    r"juni|jun|juli|jul|august|aug|september|sept|sep|oktober|okt|"
+    r"november|nov|dezember|dez)\s+"
+    r"(?P<year>(?:18|19|20|21)\d{2})(?!\d)",
+    re.IGNORECASE,
+)
+_YEAR_RE = re.compile(r"(?<!\d)(?P<year>(?:18|19|20|21)\d{2})(?!\d)")
 _STATIC_FILES = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
@@ -29,6 +73,83 @@ _STATIC_FILES = {
 class SearchRequest(TypedDict):
     query: str
     limit: int
+    as_of: date
+    as_of_source: Literal["provided", "question", "today", "ambiguous_year"]
+    place: str | None
+    date_notice: str | None
+
+
+def _date_matches(query: str) -> list[re.Match[str]]:
+    return sorted(
+        [
+            match
+            for pattern in (
+                _ISO_DATE_RE,
+                _GERMAN_DATE_RE,
+                _WRITTEN_GERMAN_DATE_RE,
+            )
+            for match in pattern.finditer(query)
+        ],
+        key=lambda item: item.start(),
+    )
+
+
+def _date_from_match(match: re.Match[str]) -> date:
+    month = match.group("month").casefold()
+    return date(
+        int(match.group("year")),
+        int(month) if month.isdigit() else _MONTH_NUMBERS[month],
+        int(match.group("day")),
+    )
+
+
+def _remove_spans(value: str, spans: list[tuple[int, int]]) -> str:
+    for start, end in sorted(spans, reverse=True):
+        value = value[:start] + " " + value[end:]
+    return re.sub(r"\s+", " ", value).strip(" \t\r\n,;:-")
+
+
+def _strip_temporal_terms(query: str) -> str:
+    date_matches = _date_matches(query)
+    date_spans = [(item.start(), item.end()) for item in date_matches]
+    year_spans = [
+        (year.start(), year.end())
+        for year in _YEAR_RE.finditer(query)
+        if not any(start <= year.start() < end for start, end in date_spans)
+    ]
+    cleaned = _remove_spans(query, [*date_spans, *year_spans])
+    date_cue = r"(?:as\s+of|zum\s+stand|stand\s+vom|gültig\s+am|im\s+jahr|in|am)"
+    cleaned = re.sub(rf"^(?:{date_cue})\s*", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        rf"\s+(?:{date_cue})[?.!,;:\s]*$",
+        "",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    return cleaned.strip()
+
+
+def _question_as_of(
+    query: str,
+) -> tuple[date, Literal["question", "today", "ambiguous_year"], str, str | None]:
+    date_matches = _date_matches(query)
+    if date_matches:
+        match = min(date_matches, key=lambda item: item.start())
+        try:
+            effective_date = _date_from_match(match)
+        except ValueError as exc:
+            raise ValueError("The date in the question is invalid") from exc
+        return effective_date, "question", _strip_temporal_terms(query), None
+
+    years = list(_YEAR_RE.finditer(query))
+    if years:
+        return (
+            date.today(),
+            "ambiguous_year",
+            _remove_spans(query, [(item.start(), item.end()) for item in years]),
+            "A bare year is not a specific effective date; using today's date. Select an exact date to search another point in time.",
+        )
+    return date.today(), "today", query.strip(), None
 
 
 def parse_search_request(payload: object) -> SearchRequest:
@@ -44,9 +165,38 @@ def parse_search_request(payload: object) -> SearchRequest:
     if type(limit) is not int or not 1 <= limit <= _MAX_RESULTS:
         raise ValueError(f"limit must be an integer from 1 to {_MAX_RESULTS}")
 
+    explicit_date = payload.get("as_of")
+    if explicit_date is not None:
+        if not isinstance(explicit_date, str) or not re.fullmatch(
+            r"\d{4}-\d{2}-\d{2}", explicit_date
+        ):
+            raise ValueError("as_of must be a date in YYYY-MM-DD format")
+        try:
+            effective_date = date.fromisoformat(explicit_date)
+        except ValueError as exc:
+            raise ValueError("as_of is not a valid date") from exc
+        search_query = _strip_temporal_terms(query)
+        date_notice = None
+        as_of_source: Literal["provided", "question", "today", "ambiguous_year"] = "provided"
+    else:
+        effective_date, as_of_source, search_query, date_notice = _question_as_of(query)
+
+    place = payload.get("place")
+    if place is not None:
+        if not isinstance(place, str) or len(place.strip()) > 128:
+            raise ValueError("place must be a place identifier no longer than 128 characters")
+        place = place.strip() or None
+
+    if not search_query:
+        raise ValueError("Enter a question or citation after removing the date")
+
     return {
-        "query": query.strip(),
+        "query": search_query,
         "limit": limit,
+        "as_of": effective_date,
+        "as_of_source": as_of_source,
+        "place": place,
+        "date_notice": date_notice,
     }
 
 
@@ -57,13 +207,58 @@ def serialize_result(result: SearchResult) -> dict[str, object]:
         "law_name": result["law_name"],
         "level": result["level"],
         "provision_id": result["provision_id"],
+        "citation": result["citation"],
         "title": result["title"],
+        "chunk_id": result["chunk_id"],
+        "chunk_type": result["chunk_type"],
+        "chunk_label": result["chunk_label"],
         "version_id": result["version_id"],
         "valid_from": result["valid_from"].isoformat(),
         "valid_to": result["valid_to"].isoformat() if result["valid_to"] else None,
         "source_url": result["source_url"],
         "rank": result["rank"],
         "text": result["text"],
+        "parent_text": result["parent_text"],
+        "originating_hit": result["originating_hit"],
+        "edge_type": result["edge_type"],
+    }
+
+
+def search_with_citations(request: SearchRequest) -> dict[str, object]:
+    """Run hybrid passage retrieval and return effective scope and search health."""
+    details: HybridSearchDetails = search_law_hybrid_detailed(
+        query=request["query"],
+        as_of=request["as_of"],
+        place=request["place"],
+        limit=request["limit"],
+    )
+    results = details["results"]
+    notice = details["notice"] or request["date_notice"]
+    if details["notice"] and request["date_notice"]:
+        notice = f"{request['date_notice']} {details['notice']}"
+    state = (
+        "results"
+        if results
+        else "missing_corpus"
+        if details["dense_status"] == "missing_corpus"
+        else "no_relevant_passage"
+    )
+
+    return {
+        "mode": (
+            "citation_lookup"
+            if details["dense_status"] == "citation_lookup"
+            else "hybrid"
+        ),
+        "results": [serialize_result(result) for result in results],
+        "state": state,
+        "dense_status": details["dense_status"],
+        "eligible_chunks": details["eligible_chunks"],
+        "embedded_chunks": details["embedded_chunks"],
+        "effective_as_of": request["as_of"].isoformat(),
+        "as_of_source": request["as_of_source"],
+        "place": request["place"],
+        "notice": notice,
     }
 
 
@@ -132,13 +327,7 @@ class SearchRequestHandler(BaseHTTPRequestHandler):
             return
 
         try:
-            results = search_law_hybrid(**request)
-        except DenseSearchUnavailableError as exc:
-            self._send_json(
-                {"error": {"code": exc.code, "message": str(exc)}},
-                503,
-            )
-            return
+            response = search_with_citations(request)
         except psycopg.Error:
             _LOG.exception("PostgreSQL search failed")
             self._send_json(
@@ -158,13 +347,7 @@ class SearchRequestHandler(BaseHTTPRequestHandler):
             )
             return
 
-        self._send_json(
-            {
-                "mode": "hybrid",
-                "results": [serialize_result(result) for result in results],
-            },
-            200,
-        )
+        self._send_json(response, 200)
 
     def _send_json(self, payload: dict[str, object], status: int) -> None:
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")

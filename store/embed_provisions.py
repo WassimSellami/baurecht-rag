@@ -1,4 +1,4 @@
-"""Generate dense embeddings for provision versions.
+"""Materialize legal passages and generate their dense embeddings.
 
 Run:
     python -m store.embed_provisions --dry-run
@@ -13,51 +13,112 @@ import os
 import psycopg
 
 from store.embeddings import MODEL_ID, encode_texts, vector_literal
+from store.passages import build_passages
 
 DEFAULT_DATABASE_URL = "postgresql://baurecht:baurecht@localhost:5432/baurecht"
 
 
 def embed_missing(database_url: str, apply: bool, batch_size: int = 16) -> None:
     with psycopg.connect(database_url) as connection:
-        missing = connection.execute(
+        versions = connection.execute(
             """
-            SELECT pv.version_id, pv.text
+            SELECT pv.version_id, pv.text, p.law_id, p.id, p.article_number
             FROM provision_versions AS pv
-            LEFT JOIN provision_embeddings AS embedding
-              ON embedding.version_id = pv.version_id
-             AND embedding.model_id = %s
-            WHERE embedding.version_id IS NULL
+            JOIN provisions AS p ON p.id = pv.provision_id
             ORDER BY pv.version_id
-            """,
-            (MODEL_ID,),
+            """
         ).fetchall()
-        print(f"Provision versions without {MODEL_ID} embeddings: {len(missing)}")
+        passage_rows: list[tuple[str, str, str, int, str, str, str | None, str]] = []
+        for version_id, text, law_id, provision_id, article_number in versions:
+            for passage in build_passages(version_id, law_id, article_number, text):
+                passage_rows.append(
+                    (
+                        passage["chunk_id"],
+                        version_id,
+                        provision_id,
+                        passage["ordinal"],
+                        passage["citation"],
+                        passage["chunk_type"],
+                        passage["chunk_label"],
+                        passage["text"],
+                    )
+                )
+
+        passage_ids = [row[0] for row in passage_rows]
+        existing_chunks = set()
+        existing_embeddings = set()
+        if passage_ids:
+            existing_chunks = {
+                row[0]
+                for row in connection.execute(
+                    "SELECT chunk_id FROM provision_chunks WHERE chunk_id = ANY(%s)",
+                    (passage_ids,),
+                ).fetchall()
+            }
+            existing_embeddings = {
+                row[0]
+                for row in connection.execute(
+                    """
+                    SELECT passage_id
+                    FROM passage_embeddings
+                    WHERE model_id = %s AND passage_id = ANY(%s)
+                    """,
+                    (MODEL_ID, passage_ids),
+                ).fetchall()
+            }
+        missing_embeddings = [
+            row for row in passage_rows if row[0] not in existing_embeddings
+        ]
+        print(
+            f"Passages to materialize: {len(passage_rows) - len(existing_chunks)}; "
+            f"passages without {MODEL_ID} embeddings: {len(missing_embeddings)}"
+        )
         if not apply:
             print("Dry run complete. PostgreSQL was not modified.")
             return
 
-        for start in range(0, len(missing), batch_size):
-            batch = missing[start : start + batch_size]
-            vectors = encode_texts([text for _, text in batch], batch_size=batch_size)
-            for (version_id, _text), vector in zip(batch, vectors):
+        for row in passage_rows:
+            connection.execute(
+                """
+                INSERT INTO provision_chunks (
+                    chunk_id, version_id, parent_provision_id, ordinal,
+                    citation, chunk_type, chunk_label, text
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (chunk_id) DO UPDATE SET
+                    citation = EXCLUDED.citation,
+                    chunk_type = EXCLUDED.chunk_type,
+                    chunk_label = EXCLUDED.chunk_label,
+                    text = EXCLUDED.text
+                """,
+                row,
+            )
+
+        for start in range(0, len(missing_embeddings), batch_size):
+            batch = missing_embeddings[start : start + batch_size]
+            vectors = encode_texts([row[7] for row in batch], batch_size=batch_size)
+            for row, vector in zip(batch, vectors):
                 connection.execute(
                     """
-                    INSERT INTO provision_embeddings (version_id, model_id, embedding)
+                    INSERT INTO passage_embeddings (passage_id, model_id, embedding)
                     VALUES (%s, %s, %s::vector)
-                    ON CONFLICT (version_id, model_id) DO NOTHING
+                    ON CONFLICT (passage_id, model_id) DO NOTHING
                     """,
-                    (version_id, MODEL_ID, vector_literal(vector)),
+                    (row[0], MODEL_ID, vector_literal(vector)),
                 )
             connection.commit()
             print(
-                f"Embedded {min(start + len(batch), len(missing))}/{len(missing)}",
+                f"Embedded {min(start + len(batch), len(missing_embeddings))}"
+                f"/{len(missing_embeddings)} passages",
                 flush=True,
             )
+        if not missing_embeddings:
+            connection.commit()
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Generate local BGE-M3 vectors for unembedded provision versions."
+        description="Materialize passages and generate local BGE-M3 passage vectors."
     )
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--dry-run", action="store_true")
