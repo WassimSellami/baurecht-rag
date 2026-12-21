@@ -11,8 +11,8 @@ A time-aware Bavarian building-law corpus with a local PostgreSQL retrieval UI.
 - PostgreSQL stores dated provision versions and graph edges. The graph builder
   extracts `refers_to` and `based_on` edges and derives `supersedes` edges.
 - The runnable retrieval interface is a loopback-only browser UI. The
-  `agent/` and `mcp_server/` packages are placeholders; they do not currently
-  provide an agent workflow or MCP tools.
+  `agent/` package provides a local question-answering CLI, and `mcp_server/`
+  provides a local, read-only stdio MCP tool for passage search.
 - This is a developer retrieval aid, not legal advice or an official or
   complete source of law.
 
@@ -112,6 +112,49 @@ provider on stderr; stdout remains JSON.
 The effective date is independent of any filing or event date in the question.
 The local PostgreSQL database must be running and populated with passages.
 Retrieval/search ranking is unchanged.
+
+## Local read-only MCP server
+
+The optional MCP server exposes only `search_law(question, place_id, as_of,
+limit=5)`. It calls the existing hybrid retrieval function directly, uses the
+explicit `as_of` date independently of dates in the question, and requires the
+local PostgreSQL database to be available. It uses the repository-root `.env`
+for the existing `DATABASE_URL` configuration when present, without replacing
+environment variables. No Gemini or Groq credentials are needed.
+
+Install the MCP dependencies and the local package from the repository root:
+
+```powershell
+python -m pip install -e ".[mcp]"
+```
+
+An example VS Code MCP configuration (save as `.vscode/mcp.json`) launches
+the server with Python from the repository. Use the absolute path to the Python
+interpreter where you installed the project dependencies; this avoids Copilot
+rewriting `python -m` as a `pipx` package install.
+
+```json
+{
+  "servers": {
+    "baurecht-rag": {
+      "type": "stdio",
+      "command": "C:\\path\\to\\python.exe",
+      "args": ["-m", "mcp_server.server"],
+      "cwd": "D:\\Academique\\Coding\\BaurechtRAG"
+    }
+  }
+}
+```
+
+Example `search_law` call:
+
+```json
+{
+  "question": "Was ist der Unterschied zwischen WR und WA?",
+  "place_id": "de-by-passau",
+  "as_of": "2025-01-01"
+}
+```
 
 The Compose image is PostgreSQL 16. If the existing `pgdata` volume was created by
 the previous PostgreSQL 17 configuration, back it up and migrate it with

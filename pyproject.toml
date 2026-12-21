@@ -24,12 +24,13 @@ agent = [
     "python-dotenv>=1.0",
 ]
 embeddings = ["sentence-transformers>=3.2"]
-mcp = ["mcp>=1.2"]
+mcp = ["mcp>=1.2,<2", "python-dotenv>=1.0"]
 dev = ["pytest>=8.3", "ruff>=0.7"]
 
 [project.scripts]
 baurecht-agent = "agent.cli:main"
 baurecht-search = "search_ui.server:main"
+baurecht-mcp = "mcp_server.server:main"
 
 [build-system]
 requires = ["hatchling"]
