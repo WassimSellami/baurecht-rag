@@ -5,7 +5,10 @@ from __future__ import annotations
 import re
 from typing import TypedDict
 
-_PARAGRAPH_MARKER = re.compile(r"(?<!\w)\((?P<number>\d+)\)\s*")
+_PARAGRAPH_MARKER = re.compile(
+    r"(?<!\w)\((?P<number>\d+[a-z]?)\)\s*",
+    re.IGNORECASE,
+)
 _ITEM_MARKER = re.compile(r"(?<!\w)(?P<number>\d{1,2})\.\s+(?=[A-ZÄÖÜ(])")
 
 
@@ -41,7 +44,9 @@ def build_passages(
 
     passages: list[Passage] = []
     for paragraph_number, segment in segments:
-        paragraph_label = f"Abs. {paragraph_number}" if paragraph_number else None
+        paragraph_label = (
+            f"Abs. {paragraph_number.casefold()}" if paragraph_number else None
+        )
         item_matches = list(_ITEM_MARKER.finditer(segment))
         if item_matches:
             numbers = [int(match.group("number")) for match in item_matches]

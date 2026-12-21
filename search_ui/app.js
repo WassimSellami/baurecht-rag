@@ -40,6 +40,9 @@ function appendResult(result, index) {
     "provision-id",
     `Parent provision: ${result.provision_id}${result.title ? ` · ${result.title}` : ""}`,
   );
+  if (result.citation_fallback) {
+    addTextElement(article, "p", "citation-fallback", result.citation_fallback);
+  }
   if (result.originating_hit) {
     addTextElement(
       article,
@@ -132,10 +135,13 @@ form.addEventListener("submit", async (event) => {
     }[data.as_of_source] || data.as_of_source;
     const dateLine = `Effective date: ${data.effective_as_of} (${source})`;
     const placeLine = data.place ? ` · Place scope: ${data.place} and parent jurisdictions` : "";
+    const eventLine = data.event_period
+      ? ` · Event date: ${data.event_period.start} to ${data.event_period.end}`
+      : "";
     const stateMessage = data.state === "no_relevant_passage"
       ? "No relevant passage found."
       : "";
-    statusMessage.textContent = [dateLine + placeLine, data.notice, stateMessage]
+    statusMessage.textContent = [dateLine + placeLine + eventLine, data.notice, stateMessage]
       .filter(Boolean)
       .join(" ");
     statusMessage.hidden = false;

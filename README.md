@@ -32,6 +32,10 @@ question does not receive a ranking override. The UI shows the matching passage
 and lets you open its full parent provision.
 Comparison questions retrieve each side independently before merging results,
 with provision-title matches prioritized over incidental mentions in body text.
+For earlier-application questions, the selected effective date stays separate
+from the event period in the question. Date-valid incoming references retrieve
+transitional candidates, but only passages that explicitly cite the provision
+named in the question receive the transition-priority boost.
 
 The repository keeps only the SQL files used to initialize a fresh database:
 the vector extension, `store/schema.sql`, and jurisdiction/law seed data.
@@ -48,9 +52,11 @@ python -m store.embed_provisions --dry-run
 python -m store.embed_provisions --apply
 ```
 
-The first apply downloads BGE-M3 if it is not already cached. It adds or updates
-passage rows and inserts missing passage vectors; it does not delete law
-versions. If graph edges are not already populated, preview and then add them with:
+The first apply downloads BGE-M3 if it is not already cached. Applying after a
+passage-splitting change updates passage rows and regenerates vectors for changed
+passage text; it does not delete law versions. Re-run it after updating the
+paragraph splitter so lettered paragraphs are indexed separately. If graph edges
+are not already populated, preview and then add them with:
 
 ```powershell
 python -m graph.build_graph --dry-run

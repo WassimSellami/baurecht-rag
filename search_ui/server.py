@@ -6,6 +6,7 @@ import argparse
 import json
 import logging
 import re
+from calendar import monthrange
 from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -62,7 +63,26 @@ _WRITTEN_GERMAN_DATE_RE = re.compile(
     r"(?P<year>(?:18|19|20|21)\d{2})(?!\d)",
     re.IGNORECASE,
 )
+_WRITTEN_GERMAN_MONTH_YEAR_RE = re.compile(
+    r"(?<!\w)(?P<month>januar|jan|februar|feb|märz|maerz|april|apr|mai|"
+    r"juni|jun|juli|jul|august|aug|september|sept|sep|oktober|okt|"
+    r"november|nov|dezember|dez)\s+"
+    r"(?P<year>(?:18|19|20|21)\d{2})(?!\d)",
+    re.IGNORECASE,
+)
 _YEAR_RE = re.compile(r"(?<!\d)(?P<year>(?:18|19|20|21)\d{2})(?!\d)")
+_EVENT_ACTION_RE = re.compile(
+    r"\b(?:eingereicht\w*|beantragt\w*|gestellt\w*|antragstellung|"
+    r"eingetreten\w*|entstanden\w*|begonnen\w*|ausgeführt\w*|"
+    r"abgeschlossen\w*|ereignet\w*|filed\w*|submitted\w*|"
+    r"occurred\w*|happened\w*)\b",
+    re.IGNORECASE,
+)
+_EFFECTIVE_DATE_CUE_RE = re.compile(
+    r"(?:as\s+of|as\s+at|zum\s+stand(?:\s+vom)?|stand\s+vom|"
+    r"gültig\s+am|zum\s+stichtag)\s*$",
+    re.IGNORECASE,
+)
 _STATIC_FILES = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
@@ -77,6 +97,7 @@ class SearchRequest(TypedDict):
     as_of_source: Literal["provided", "question", "today", "ambiguous_year"]
     place: str | None
     date_notice: str | None
+    event_period: tuple[date, date] | None
 
 
 def _date_matches(query: str) -> list[re.Match[str]]:
@@ -103,6 +124,87 @@ def _date_from_match(match: re.Match[str]) -> date:
     )
 
 
+def _event_period(query: str) -> tuple[date, date] | None:
+    event_cues = list(_EVENT_ACTION_RE.finditer(query))
+    if not event_cues:
+        return None
+
+    candidates: list[tuple[int, int, date, date]] = []
+    exact_matches = _date_matches(query)
+    for match in exact_matches:
+        try:
+            event_date = _date_from_match(match)
+        except ValueError:
+            continue
+        candidates.append((match.start(), match.end(), event_date, event_date))
+    exact_spans = [(match.start(), match.end()) for match in exact_matches]
+    for match in _WRITTEN_GERMAN_MONTH_YEAR_RE.finditer(query):
+        if any(
+            start <= match.start() and match.end() <= end
+            for start, end in exact_spans
+        ):
+            continue
+        year = int(match.group("year"))
+        month = _MONTH_NUMBERS[match.group("month").casefold()]
+        candidates.append(
+            (
+                match.start(),
+                match.end(),
+                date(year, month, 1),
+                date(year, month, monthrange(year, month)[1]),
+            )
+        )
+    if not candidates:
+        return None
+
+    start, end, period_start, period_end = min(
+        candidates,
+        key=lambda candidate: min(
+            max(candidate[0] - cue.end(), cue.start() - candidate[1], 0)
+            for cue in event_cues
+        ),
+    )
+    distance = min(
+        max(start - cue.end(), cue.start() - end, 0) for cue in event_cues
+    )
+    return (period_start, period_end) if distance <= 80 else None
+
+
+def _temporal_spans(query: str) -> list[tuple[int, int]]:
+    spans = [(match.start(), match.end()) for match in _date_matches(query)]
+    spans.extend(
+        (match.start(), match.end())
+        for match in _WRITTEN_GERMAN_MONTH_YEAR_RE.finditer(query)
+    )
+    spans.sort()
+    merged: list[tuple[int, int]] = []
+    for start, end in spans:
+        if merged and start <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+
+    expanded: list[tuple[int, int]] = []
+    for start, end in merged:
+        prefix = re.search(
+            r"\b(?:am|im|in|ab|seit|zum)\s+$",
+            query[:start],
+            re.IGNORECASE,
+        )
+        expanded.append((prefix.start() if prefix else start, end))
+    expanded.sort()
+    merged_expanded: list[tuple[int, int]] = []
+    for start, end in expanded:
+        if merged_expanded and start <= merged_expanded[-1][1]:
+            merged_expanded[-1] = (
+                merged_expanded[-1][0],
+                max(merged_expanded[-1][1], end),
+            )
+        else:
+            merged_expanded.append((start, end))
+    return merged_expanded
+
+
 def _remove_spans(value: str, spans: list[tuple[int, int]]) -> str:
     for start, end in sorted(spans, reverse=True):
         value = value[:start] + " " + value[end:]
@@ -110,8 +212,7 @@ def _remove_spans(value: str, spans: list[tuple[int, int]]) -> str:
 
 
 def _strip_temporal_terms(query: str) -> str:
-    date_matches = _date_matches(query)
-    date_spans = [(item.start(), item.end()) for item in date_matches]
+    date_spans = _temporal_spans(query)
     year_spans = [
         (year.start(), year.end())
         for year in _YEAR_RE.finditer(query)
@@ -132,7 +233,25 @@ def _strip_temporal_terms(query: str) -> str:
 def _question_as_of(
     query: str,
 ) -> tuple[date, Literal["question", "today", "ambiguous_year"], str, str | None]:
+    event_period = _event_period(query)
     date_matches = _date_matches(query)
+    if event_period:
+        effective_matches = [
+            match
+            for match in date_matches
+            if _EFFECTIVE_DATE_CUE_RE.search(
+                query[max(0, match.start() - 48) : match.start()]
+            )
+        ]
+        if effective_matches:
+            match = effective_matches[-1]
+            try:
+                effective_date = _date_from_match(match)
+            except ValueError as exc:
+                raise ValueError("The effective date in the question is invalid") from exc
+            return effective_date, "question", _strip_temporal_terms(query), None
+        return date.today(), "today", _strip_temporal_terms(query), None
+
     if date_matches:
         match = min(date_matches, key=lambda item: item.start())
         try:
@@ -160,6 +279,7 @@ def parse_search_request(payload: object) -> SearchRequest:
     query = payload.get("query")
     if not isinstance(query, str) or not query.strip():
         raise ValueError("Enter a question or citation")
+    event_period = _event_period(query)
 
     limit = payload.get("limit", 5)
     if type(limit) is not int or not 1 <= limit <= _MAX_RESULTS:
@@ -197,6 +317,7 @@ def parse_search_request(payload: object) -> SearchRequest:
         "as_of_source": as_of_source,
         "place": place,
         "date_notice": date_notice,
+        "event_period": event_period,
     }
 
 
@@ -221,6 +342,7 @@ def serialize_result(result: SearchResult) -> dict[str, object]:
         "parent_text": result["parent_text"],
         "originating_hit": result["originating_hit"],
         "edge_type": result["edge_type"],
+        "citation_fallback": result.get("citation_fallback"),
     }
 
 
@@ -231,6 +353,7 @@ def search_with_citations(request: SearchRequest) -> dict[str, object]:
         as_of=request["as_of"],
         place=request["place"],
         limit=request["limit"],
+        event_period=request["event_period"],
     )
     results = details["results"]
     notice = details["notice"] or request["date_notice"]
@@ -258,6 +381,14 @@ def search_with_citations(request: SearchRequest) -> dict[str, object]:
         "effective_as_of": request["as_of"].isoformat(),
         "as_of_source": request["as_of_source"],
         "place": request["place"],
+        "event_period": (
+            {
+                "start": request["event_period"][0].isoformat(),
+                "end": request["event_period"][1].isoformat(),
+            }
+            if request["event_period"]
+            else None
+        ),
         "notice": notice,
     }
 

@@ -45,13 +45,13 @@ def embed_missing(database_url: str, apply: bool, batch_size: int = 16) -> None:
                 )
 
         passage_ids = [row[0] for row in passage_rows]
-        existing_chunks = set()
+        existing_chunks: dict[str, str] = {}
         existing_embeddings = set()
         if passage_ids:
             existing_chunks = {
-                row[0]
+                row[0]: row[1]
                 for row in connection.execute(
-                    "SELECT chunk_id FROM provision_chunks WHERE chunk_id = ANY(%s)",
+                    "SELECT chunk_id, text FROM provision_chunks WHERE chunk_id = ANY(%s)",
                     (passage_ids,),
                 ).fetchall()
             }
@@ -66,8 +66,15 @@ def embed_missing(database_url: str, apply: bool, batch_size: int = 16) -> None:
                     (MODEL_ID, passage_ids),
                 ).fetchall()
             }
+        changed_passages = {
+            row[0]
+            for row in passage_rows
+            if row[0] in existing_chunks and existing_chunks[row[0]] != row[7]
+        }
         missing_embeddings = [
-            row for row in passage_rows if row[0] not in existing_embeddings
+            row
+            for row in passage_rows
+            if row[0] not in existing_embeddings or row[0] in changed_passages
         ]
         print(
             f"Passages to materialize: {len(passage_rows) - len(existing_chunks)}; "
@@ -77,6 +84,11 @@ def embed_missing(database_url: str, apply: bool, batch_size: int = 16) -> None:
             print("Dry run complete. PostgreSQL was not modified.")
             return
 
+        if changed_passages:
+            connection.execute(
+                "DELETE FROM passage_embeddings WHERE passage_id = ANY(%s)",
+                (list(changed_passages),),
+            )
         for row in passage_rows:
             connection.execute(
                 """

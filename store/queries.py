@@ -9,7 +9,7 @@ from collections import Counter
 from datetime import date
 from difflib import SequenceMatcher
 from math import log
-from typing import Literal, TypedDict
+from typing import Literal, NotRequired, TypedDict
 
 import psycopg
 from psycopg.rows import dict_row
@@ -35,6 +35,29 @@ _COMPARISON_PATTERNS = (
         r"(?P<right>.+?)(?=[?!.;,]|$)",
         re.IGNORECASE,
     ),
+)
+_APPLICABILITY_QUESTION_RE = re.compile(
+    r"\b(?:gilt|gelten|anwend\w*|erfasst|maßgeblich|unterliegt|"
+    r"appl(?:y|ies|icable)|govern\w*)\b",
+    re.IGNORECASE,
+)
+_APPLICATION_EVENT_RE = re.compile(
+    r"\b(?:bauantr[aä]g\w*|antr[aä]g\w*|eingereicht\w*|"
+    r"beantragt\w*|gestellt\w*|ereign\w*|ausgeführt\w*|"
+    r"application\w*|filed\w*|submitted\w*|occurred\w*|happened\w*)\b",
+    re.IGNORECASE,
+)
+_TRANSITION_MARKER_RE = re.compile(
+    r"\b(?:übergang\w*|inkrafttreten|stichtag|bestandsschutz|altfall\w*)\b",
+    re.IGNORECASE,
+)
+_TEMPORAL_BOUNDARY_RE = re.compile(
+    r"\b(?:vor|nach|bis|ab|seit|bereits|schon|früher)\b",
+    re.IGNORECASE,
+)
+_CITATION_MENTION_RE = re.compile(
+    r"(?<![\w])(?P<kind>Art\.|§)\s*(?P<number>\d+[a-z]?)",
+    re.IGNORECASE,
 )
 _CITATION_LAW_IDS = {
     "baybo": "by/baybo",
@@ -115,6 +138,7 @@ class SearchResult(TypedDict):
     rank: float
     originating_hit: str | None
     edge_type: str | None
+    citation_fallback: NotRequired[str]
 
 
 class HybridSearchDetails(TypedDict):
@@ -625,57 +649,79 @@ def _search_exact_citation(
     if place is not None:
         conditions.append("l.place_id IN (SELECT id FROM place_scope)")
 
-    paragraph = re.search(r"Abs\.\s*(\d+)", details, re.IGNORECASE)
-    item = re.search(r"(?:Nr\.|Ziffer)\s*(\d+)", details, re.IGNORECASE)
+    paragraph = re.search(r"Abs\.\s*(\d+[a-z]?)", details, re.IGNORECASE)
+    item = re.search(r"(?:Nr\.|Ziffer)\s*(\d+[a-z]?)", details, re.IGNORECASE)
     if paragraph:
         conditions.append("c.chunk_label LIKE %s")
-        params.append(f"%Abs. {paragraph.group(1)}%")
+        params.append(f"%Abs. {paragraph.group(1).casefold()}%")
+    fallback_conditions = conditions.copy()
+    fallback_params = params.copy()
     if item:
         conditions.append("c.chunk_label LIKE %s")
-        params.append(f"%Nr. {item.group(1)}%")
+        params.append(f"%Nr. {item.group(1).casefold()}%")
 
+    select_sql = f"""
+        {cte}
+        SELECT
+            l.id AS law_id,
+            l.short_name AS law_name,
+            l.level,
+            p.id AS provision_id,
+            p.article_number,
+            p.title,
+            c.chunk_id,
+            c.citation,
+            c.chunk_type,
+            c.chunk_label,
+            pv.version_id,
+            c.text,
+            pv.text AS parent_text,
+            pv.valid_from,
+            pv.valid_to,
+            pv.source_url
+        FROM provision_chunks AS c
+        JOIN provision_versions AS pv ON pv.version_id = c.version_id
+        JOIN provisions AS p ON p.id = pv.provision_id
+        JOIN laws AS l ON l.id = p.law_id
+        WHERE {{conditions}}
+        ORDER BY c.ordinal
+        LIMIT %s
+    """
+    citation_fallback = None
     with psycopg.connect(_database_url(), row_factory=dict_row) as connection:
         if place is not None:
             _validate_place(connection, place)
         rows = connection.execute(
-            f"""
-            {cte}
-            SELECT
-                l.id AS law_id,
-                l.short_name AS law_name,
-                l.level,
-                p.id AS provision_id,
-                p.article_number,
-                p.title,
-                c.chunk_id,
-                c.citation,
-                c.chunk_type,
-                c.chunk_label,
-                pv.version_id,
-                c.text,
-                pv.text AS parent_text,
-                pv.valid_from,
-                pv.valid_to,
-                pv.source_url
-            FROM provision_chunks AS c
-            JOIN provision_versions AS pv ON pv.version_id = c.version_id
-            JOIN provisions AS p ON p.id = pv.provision_id
-            JOIN laws AS l ON l.id = p.law_id
-            WHERE {" AND ".join(conditions)}
-            ORDER BY c.ordinal
-            LIMIT %s
-            """,
+            select_sql.format(conditions=" AND ".join(conditions)),
             [*cte_params, *params, limit],
         ).fetchall()
-    return [
-        SearchResult(
+        if not rows and paragraph and item:
+            fallback_conditions.extend(
+                ["c.chunk_type = 'paragraph'", "c.chunk_label = %s"]
+            )
+            fallback_params.append(f"Abs. {paragraph.group(1).casefold()}")
+            rows = connection.execute(
+                select_sql.format(conditions=" AND ".join(fallback_conditions)),
+                [*cte_params, *fallback_params, limit],
+            ).fetchall()
+            if rows:
+                citation_fallback = (
+                    f"Nr. {item.group(1)} is not available as a standalone passage; "
+                    f"showing the containing paragraph (Abs. {paragraph.group(1)})."
+                )
+
+    results = []
+    for row in rows:
+        result = SearchResult(
             **row,
             rank=1.0,
             originating_hit=None,
             edge_type=None,
         )
-        for row in rows
-    ]
+        if citation_fallback:
+            result["citation_fallback"] = citation_fallback
+        results.append(result)
+    return results
 
 
 def _expand_graph_candidates(
@@ -684,6 +730,7 @@ def _expand_graph_candidates(
     place: str | None,
     level: str | None,
     limit: int,
+    include_incoming: bool = False,
 ) -> list[SearchResult]:
     if not hits:
         return []
@@ -700,7 +747,7 @@ def _expand_graph_candidates(
             ]
         )
     conditions = [
-        "edge.edge_type IN ('refers_to', 'based_on')",
+        "linked.edge_type IN ('refers_to', 'based_on')",
         "pv.valid_from <= %s",
         "(pv.valid_to IS NULL OR pv.valid_to >= %s)",
     ]
@@ -711,12 +758,71 @@ def _expand_graph_candidates(
     if place is not None:
         conditions.append("l.place_id IN (SELECT id FROM place_scope)")
 
+    cte_prefix = f"{cte}, " if cte else "WITH "
+    incoming_links = ""
+    incoming_params: list[object] = []
+    if include_incoming:
+        incoming_links = """
+            UNION ALL
+            SELECT
+                hit.citation,
+                edge.edge_type,
+                edge.id,
+                referrer.provision_id,
+                NULL::text,
+                0
+            FROM hits AS hit
+            JOIN graph_edges AS edge
+              ON edge.edge_type = 'refers_to'
+             AND edge.target_id = hit.provision_id
+            JOIN provision_versions AS referrer
+              ON referrer.version_id = edge.source_id
+             AND referrer.valid_from <= %s
+             AND (referrer.valid_to IS NULL OR referrer.valid_to >= %s)
+        """
+        incoming_params.extend([as_of, as_of])
+
     with psycopg.connect(_database_url(), row_factory=dict_row) as connection:
         if place is not None:
             _validate_place(connection, place)
         rows = connection.execute(
             f"""
-            {cte}
+            {cte_prefix}
+            hits(version_id, provision_id, law_id, citation) AS (
+                VALUES {hit_values}
+            ),
+            linked(
+                originating_hit, edge_type, edge_id, linked_provision_id,
+                linked_law_id, link_priority
+            ) AS (
+                SELECT
+                    hit.citation,
+                    edge.edge_type,
+                    edge.id,
+                    edge.target_id,
+                    NULL::text,
+                    1
+                FROM hits AS hit
+                JOIN graph_edges AS edge
+                  ON edge.source_id IN (hit.version_id, hit.provision_id, hit.law_id)
+                WHERE edge.edge_type IN ('refers_to', 'based_on')
+
+                UNION ALL
+
+                SELECT
+                    hit.citation,
+                    edge.edge_type,
+                    edge.id,
+                    NULL::text,
+                    edge.source_id,
+                    1
+                FROM hits AS hit
+                JOIN graph_edges AS edge
+                  ON edge.edge_type = 'based_on'
+                 AND edge.target_id = hit.provision_id
+
+                {incoming_links}
+            )
             SELECT
                 l.id AS law_id,
                 l.short_name AS law_name,
@@ -734,30 +840,23 @@ def _expand_graph_candidates(
                 pv.valid_from,
                 pv.valid_to,
                 pv.source_url,
-                hit.citation AS originating_hit,
-                edge.edge_type
-            FROM (VALUES {hit_values}) AS hit(version_id, provision_id, law_id, citation)
-            JOIN graph_edges AS edge
-              ON edge.source_id IN (hit.version_id, hit.provision_id, hit.law_id)
-              OR (
-                  edge.edge_type = 'based_on'
-                  AND edge.target_id = hit.provision_id
-              )
+                linked.originating_hit,
+                linked.edge_type
+            FROM linked
             JOIN provisions AS p
-              ON p.id = edge.target_id
+              ON p.id = linked.linked_provision_id
               OR (
-                  edge.edge_type = 'based_on'
-                  AND p.law_id = edge.source_id
-                  AND edge.target_id = hit.provision_id
+                  linked.linked_law_id IS NOT NULL
+                  AND p.law_id = linked.linked_law_id
               )
             JOIN provision_versions AS pv ON pv.provision_id = p.id
             JOIN provision_chunks AS c ON c.version_id = pv.version_id
             JOIN laws AS l ON l.id = p.law_id
             WHERE {" AND ".join(conditions)}
-            ORDER BY edge.id, c.ordinal
+            ORDER BY linked.link_priority, linked.edge_id, c.ordinal
             LIMIT %s
             """,
-            [*cte_params, *hit_params, *params, limit],
+            [*cte_params, *hit_params, *incoming_params, *params, limit],
         ).fetchall()
     return [
         SearchResult(
@@ -806,21 +905,48 @@ def _comparison_queries(query: str) -> tuple[str, str] | None:
     return None
 
 
+def _is_temporal_applicability_query(
+    query: str,
+    as_of: date,
+    event_period: tuple[date, date] | None,
+) -> bool:
+    return bool(
+        event_period
+        and event_period[1] < as_of
+        and _APPLICABILITY_QUESTION_RE.search(query)
+        and _APPLICATION_EVENT_RE.search(query)
+    )
+
+
+def _citation_mentions(text: str) -> set[tuple[str, str]]:
+    return {
+        (match.group("kind").casefold(), match.group("number").casefold())
+        for match in _CITATION_MENTION_RE.finditer(text)
+    }
+
+
 def _rerank_candidates(
     query: str,
     candidates: list[SearchResult],
     limit: int,
     comparison_queries: tuple[str, str] | None = None,
+    as_of: date | None = None,
+    event_period: tuple[date, date] | None = None,
 ) -> list[SearchResult]:
     if not candidates:
         return []
     terms = _relevance_terms(query)
+    query_citations = _citation_mentions(query)
+    temporal_applicability = bool(
+        as_of and _is_temporal_applicability_query(query, as_of, event_period)
+    )
     bm25_scores = {
         document["chunk_id"]: score
         for score, document in _bm25_scores(query, [dict(item) for item in candidates])
     }
     max_bm25 = max(bm25_scores.values(), default=0.0)
     reranked: list[tuple[float, SearchResult, bool]] = []
+    transition_chunks: set[str] = set()
     for candidate in candidates:
         passage_terms = set(_tokens(candidate["text"] + " " + (candidate["title"] or "")))
         matched = len(terms.intersection(passage_terms))
@@ -838,7 +964,30 @@ def _rerank_candidates(
             matched >= (2 if len(terms) > 2 else 1)
             and coverage >= 0.15
         )
-        relevant = lexical_relevant or dense_similarity >= 0.68
+        transition_relevant = False
+        if temporal_applicability:
+            transition_text = " ".join(
+                (candidate.get("title") or "", candidate["text"])
+            )
+            mentions_named_rule = bool(
+                query_citations.intersection(_citation_mentions(transition_text))
+            )
+            has_transition_language = bool(
+                _TRANSITION_MARKER_RE.search(transition_text)
+                or (
+                    _APPLICATION_EVENT_RE.search(transition_text)
+                    and _TEMPORAL_BOUNDARY_RE.search(transition_text)
+                )
+            )
+            transition_relevant = bool(
+                mentions_named_rule and has_transition_language
+            )
+        if transition_relevant:
+            relevance_score += 0.6
+            transition_chunks.add(candidate["chunk_id"])
+        relevant = (
+            lexical_relevant or dense_similarity >= 0.68 or transition_relevant
+        )
         reranked.append((relevance_score, candidate, relevant))
 
     ordered = sorted(
@@ -850,6 +999,44 @@ def _rerank_candidates(
             item[1]["chunk_id"],
         ),
     )
+    if temporal_applicability and transition_chunks:
+        primary = next(
+            item
+            for item in ordered
+            if item[1]["chunk_id"] in transition_chunks
+        )
+        context_citation = primary[1].get("originating_hit")
+        context = next(
+            (
+                item
+                for item in reranked
+                if query_citations.intersection(
+                    _citation_mentions(item[1]["citation"])
+                )
+                and item[1]["chunk_id"] != primary[1]["chunk_id"]
+                and item[1]["provision_id"] != primary[1]["provision_id"]
+            ),
+            None,
+        )
+        if context is None and context_citation and query_citations.intersection(
+            _citation_mentions(context_citation)
+        ):
+            context = next(
+                (
+                    item
+                    for item in reranked
+                    if item[1]["citation"] == context_citation
+                    and item[1]["chunk_id"] != primary[1]["chunk_id"]
+                ),
+                None,
+            )
+        prioritized = [primary]
+        if context is not None:
+            prioritized.append(context)
+        prioritized_chunks = {item[1]["chunk_id"] for item in prioritized}
+        ordered = prioritized + [
+            item for item in ordered if item[1]["chunk_id"] not in prioritized_chunks
+        ]
     if comparison_queries:
         preferred: list[tuple[float, SearchResult, bool]] = []
         preferred_chunks: set[str] = set()
@@ -925,6 +1112,7 @@ def search_law_hybrid_detailed(
     place: str | None = None,
     level: str | None = None,
     limit: int = 5,
+    event_period: tuple[date, date] | None = None,
 ) -> HybridSearchDetails:
     """Fuse keyword and BGE-M3 passage rankings, expand, and relevance-rerank."""
     query = query.strip()
@@ -959,6 +1147,9 @@ def search_law_hybrid_detailed(
         }
 
     candidate_limit = max(limit * 8, 60)
+    temporal_applicability = _is_temporal_applicability_query(
+        query, effective_date, event_period
+    )
     comparison_queries = _comparison_queries(query)
     retrieval_queries = (query, *(comparison_queries or ()))
     fused: dict[str, SearchResult] = {}
@@ -1023,17 +1214,44 @@ def search_law_hybrid_detailed(
     for side_scores in side_fusion_scores:
         for chunk_id, _score in side_scores.most_common(2):
             expansion_seeds.setdefault(chunk_id, fused[chunk_id])
+    expansion_limit = (
+        max(limit * 10, 50)
+        if temporal_applicability
+        else max(limit * 5, 25)
+    )
     expanded = _expand_graph_candidates(
         list(expansion_seeds.values()),
         effective_date,
         place,
         level,
-        limit=max(limit * 5, 25),
+        limit=expansion_limit,
+        include_incoming=temporal_applicability,
     )
 
     candidates: dict[str, SearchResult] = {}
+    query_citations = (
+        _citation_mentions(query) if temporal_applicability else set()
+    )
     for result in [*direct, *expanded]:
-        candidates.setdefault(result["chunk_id"], result)
+        chunk_id = result["chunk_id"]
+        existing = candidates.get(chunk_id)
+        result_origin_matches_query = bool(
+            query_citations.intersection(
+                _citation_mentions(result.get("originating_hit") or "")
+            )
+        )
+        existing_origin_matches_query = bool(
+            existing
+            and query_citations.intersection(
+                _citation_mentions(existing.get("originating_hit") or "")
+            )
+        )
+        if existing is None or (
+            result_origin_matches_query and not existing_origin_matches_query
+        ) or (
+            result.get("originating_hit") and not existing.get("originating_hit")
+        ):
+            candidates[chunk_id] = result
     for chunk_id, result in candidates.items():
         result["_dense_similarity"] = dense_similarities.get(chunk_id, 0.0)
         result["_fusion_score"] = fusion_scores.get(chunk_id, 0.0)
@@ -1043,6 +1261,8 @@ def search_law_hybrid_detailed(
         list(candidates.values()),
         limit,
         comparison_queries=comparison_queries,
+        as_of=effective_date,
+        event_period=event_period,
     )
     if dense_error is not None or embedded == 0:
         dense_status: Literal[
@@ -1077,10 +1297,16 @@ def search_law_hybrid(
     place: str | None = None,
     level: str | None = None,
     limit: int = 5,
+    event_period: tuple[date, date] | None = None,
 ) -> list[SearchResult]:
     """Return hybrid-ranked legal passages with reciprocal rank fusion."""
     return search_law_hybrid_detailed(
-        query, as_of=as_of, place=place, level=level, limit=limit
+        query,
+        as_of=as_of,
+        place=place,
+        level=level,
+        limit=limit,
+        event_period=event_period,
     )["results"]
 
 
