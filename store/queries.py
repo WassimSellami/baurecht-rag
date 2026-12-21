@@ -4,15 +4,39 @@ from __future__ import annotations
 
 import os
 import re
+from collections import Counter
 from datetime import date
 from difflib import SequenceMatcher
+from math import log
 from typing import Literal, TypedDict
 
 import psycopg
 from psycopg.rows import dict_row
 
+from store.embeddings import MODEL_ID, encode_texts, vector_literal
+
 _DEFAULT_DATABASE_URL = "postgresql://baurecht:baurecht@localhost:5432/baurecht"
 _LAW_LEVELS = {"eu", "federal", "state", "municipal"}
+_BM25_K1 = 1.5
+_BM25_B = 0.75
+_RRF_K = 60
+_BM25_EXACT_CITATION_BOOST = 100.0
+_RRF_EXACT_CITATION_BOOST = 1.0
+_CITATION_LAW_IDS = {
+    "baybo": "by/baybo",
+    "baunvo": "de/baunvo",
+    "stpls": "by-passau/stpls",
+    "stellplatzsatzung": "by-passau/stpls",
+    "werbeanlagensatzung": "by-passau/werbeanlagen",
+    "stadtbildsatzung": "by-passau/stadtbild",
+}
+_CITATION_QUERY_RE = re.compile(
+    r"\b(?P<kind>Art\.|§)\s*(?P<number>\d+[a-z]?)"
+    r"(?:\s*(?:Abs\.|Satz|Nr\.|Ziffer)\s*\d+[a-z]?)*"
+    r"\s+(?P<law>BayBO|BauNVO|StplS|Stellplatzsatzung|"
+    r"Werbeanlagensatzung|Stadtbildsatzung)\b",
+    re.IGNORECASE,
+)
 _VERSION_COLUMNS = """
     version_id,
     provision_id,
@@ -90,6 +114,12 @@ class CitationCheckResult(TypedDict):
     changed_after: bool
     later_versions: list[VersionRecord]
     claim_support_assessment: Literal["not_assessed"]
+
+
+class DenseSearchUnavailableError(RuntimeError):
+    """Raised when an explicit hybrid search cannot run its dense leg."""
+
+    code: Literal["dense_unavailable"] = "dense_unavailable"
 
 
 def _database_url() -> str:
@@ -214,35 +244,113 @@ def _validate_level(level: str | None) -> None:
         raise ValueError(f"Unknown law level: {level}")
 
 
+def _tokens(text: str) -> list[str]:
+    return re.findall(r"[^\W_]+", text.casefold(), flags=re.UNICODE)
+
+
+def _document_tokens(document: dict) -> list[str]:
+    law_name = document.get("law_name", "")
+    citation_kind = "Art." if law_name.casefold() == "baybo" else "§"
+    metadata = " ".join(
+        (
+            law_name,
+            citation_kind,
+            str(document.get("article_number", "")),
+            document.get("title") or "",
+        )
+    )
+    return _tokens(f"{document['text']} {metadata}")
+
+
+def _is_exact_citation_match(query: str, document: dict) -> bool:
+    for citation in _CITATION_QUERY_RE.finditer(query):
+        law_id = _CITATION_LAW_IDS[citation.group("law").casefold()]
+        expected_kind = "art." if law_id == "by/baybo" else "§"
+        if (
+            document["law_id"] == law_id
+            and str(document["article_number"]).casefold()
+            == citation.group("number").casefold()
+            and citation.group("kind").casefold() == expected_kind
+        ):
+            return True
+    return False
+
+
+def _bm25_scores(query: str, documents: list[dict]) -> list[tuple[float, dict]]:
+    query_terms = set(_tokens(query))
+    if not query_terms or not documents:
+        return []
+
+    tokenized = [(document, _document_tokens(document)) for document in documents]
+    average_length = sum(len(tokens) for _, tokens in tokenized) / len(tokenized)
+    if average_length == 0:
+        return []
+
+    document_frequencies: Counter[str] = Counter()
+    term_frequencies: list[Counter[str]] = []
+    for _, tokens in tokenized:
+        frequencies = Counter(tokens)
+        term_frequencies.append(frequencies)
+        document_frequencies.update(query_terms.intersection(frequencies))
+
+    scored: list[tuple[float, dict]] = []
+    corpus_size = len(tokenized)
+    for (document, tokens), frequencies in zip(tokenized, term_frequencies):
+        length = len(tokens)
+        score = 0.0
+        for term in query_terms:
+            frequency = frequencies.get(term, 0)
+            if not frequency:
+                continue
+            document_frequency = document_frequencies[term]
+            inverse_document_frequency = log(
+                1 + (corpus_size - document_frequency + 0.5) / (document_frequency + 0.5)
+            )
+            denominator = frequency + _BM25_K1 * (
+                1 - _BM25_B + _BM25_B * length / average_length
+            )
+            score += (
+                inverse_document_frequency
+                * frequency
+                * (_BM25_K1 + 1)
+                / denominator
+            )
+        if _is_exact_citation_match(query, document):
+            score += _BM25_EXACT_CITATION_BOOST
+        if score > 0:
+            scored.append((score, document))
+
+    return sorted(
+        scored,
+        key=lambda item: (-item[0], item[1]["law_id"], item[1]["article_number"]),
+    )
+
+
 def search_law(
     query: str,
-    as_of: date | str,
+    as_of: date | str | None = None,
     place: str | None = None,
     level: str | None = None,
     limit: int = 10,
 ) -> list[SearchResult]:
-    """Search valid provision text with PostgreSQL full-text ranking.
-
-    This is the lexical baseline. Dense retrieval and reranking require an
-    embedding/index schema that is not present in the current store.
-    """
+    """Search valid provision text with BM25 lexical ranking."""
     query = query.strip()
     if not query:
         raise ValueError("Search query must not be empty")
     if limit < 1:
         raise ValueError("Search limit must be positive")
     _validate_level(level)
-    effective_date = _as_date(as_of)
-
-    conditions = [
-        "pv.valid_from <= %s",
-        "(pv.valid_to IS NULL OR pv.valid_to >= %s)",
-        "to_tsvector('simple', pv.text) @@ websearch_to_tsquery('simple', %s)",
-    ]
-    filter_params: list[object] = [effective_date, effective_date, query]
+    conditions: list[str] = ["TRUE"]
+    params: list[object] = []
+    if as_of is not None:
+        effective_date = _as_date(as_of)
+        conditions.extend(
+            ["pv.valid_from <= %s", "(pv.valid_to IS NULL OR pv.valid_to >= %s)"]
+        )
+        params.extend([effective_date, effective_date])
     if level is not None:
         conditions.append("l.level = %s")
-        filter_params.append(level)
+        params.append(level)
     if place is not None:
         conditions.append(
             """EXISTS (
@@ -252,18 +360,101 @@ def search_law(
             )"""
         )
 
-    recursive_cte = (
-        """WITH RECURSIVE place_scope(id) AS (
-               SELECT id FROM places WHERE id = %s
-               UNION ALL
-               SELECT parent.parent_id
-               FROM places AS parent
-               JOIN place_scope AS scope ON parent.id = scope.id
-               WHERE parent.parent_id IS NOT NULL
-           )"""
-        if place is not None
-        else ""
-    )
+        recursive_cte = """WITH RECURSIVE place_scope(id) AS (
+            SELECT id FROM places WHERE id = %s
+            UNION ALL
+            SELECT parent.parent_id
+            FROM places AS parent
+            JOIN place_scope AS scope ON parent.id = scope.id
+            WHERE parent.parent_id IS NOT NULL
+        )"""
+        params.insert(0, place)
+    else:
+        recursive_cte = ""
+    sql = f"""
+        {recursive_cte}
+        SELECT
+            l.id AS law_id,
+            l.short_name AS law_name,
+            l.level,
+            p.id AS provision_id,
+            p.article_number,
+            p.title,
+            pv.version_id,
+            pv.text,
+            pv.valid_from,
+            pv.valid_to,
+            pv.source_url
+        FROM provision_versions AS pv
+        JOIN provisions AS p ON p.id = pv.provision_id
+        JOIN laws AS l ON l.id = p.law_id
+        WHERE {" AND ".join(conditions)}
+    """
+
+    with psycopg.connect(_database_url(), row_factory=dict_row) as connection:
+        if place is not None:
+            _validate_place(connection, place)
+        rows = connection.execute(sql, params).fetchall()
+    return [
+        SearchResult(**document, rank=score)
+        for score, document in _bm25_scores(query, rows)[:limit]
+    ]
+
+
+def search_law_dense(
+    query: str,
+    as_of: date | str | None = None,
+    place: str | None = None,
+    level: str | None = None,
+    limit: int = 10,
+) -> list[SearchResult]:
+    """Search valid provision versions by BGE-M3 cosine similarity."""
+    query = query.strip()
+    if not query:
+        raise ValueError("Search query must not be empty")
+    if limit < 1:
+        raise ValueError("Search limit must be positive")
+    _validate_level(level)
+    with psycopg.connect(_database_url()) as connection:
+        embedding_count = connection.execute(
+            "SELECT count(*) FROM provision_embeddings WHERE model_id = %s",
+            (MODEL_ID,),
+        ).fetchone()[0]
+    if embedding_count == 0:
+        raise RuntimeError(
+            f"No {MODEL_ID} embeddings found; run `python -m store.embed_provisions --apply`."
+        )
+
+    query_vector = vector_literal(encode_texts([query])[0])
+    conditions = ["embedding.model_id = %s"]
+    filter_params: list[object] = [MODEL_ID]
+    if as_of is not None:
+        effective_date = _as_date(as_of)
+        conditions[0:0] = [
+            "pv.valid_from <= %s",
+            "(pv.valid_to IS NULL OR pv.valid_to >= %s)",
+        ]
+        filter_params[0:0] = [effective_date, effective_date]
+    if level is not None:
+        conditions.append("l.level = %s")
+        filter_params.append(level)
+    if place is not None:
+        conditions.append("l.place_id IN (SELECT id FROM place_scope)")
+
+    if place is not None:
+        recursive_cte = """WITH RECURSIVE place_scope(id) AS (
+            SELECT id FROM places WHERE id = %s
+            UNION ALL
+            SELECT parent.parent_id
+            FROM places AS parent
+            JOIN place_scope AS scope ON parent.id = scope.id
+            WHERE parent.parent_id IS NOT NULL
+        )"""
+        cte_params: list[object] = [place]
+    else:
+        recursive_cte = ""
+        cte_params = []
+
     sql = f"""
         {recursive_cte}
         SELECT
@@ -278,28 +469,83 @@ def search_law(
             pv.valid_from,
             pv.valid_to,
             pv.source_url,
-            ts_rank_cd(
-                to_tsvector('simple', pv.text),
-                websearch_to_tsquery('simple', %s)
-            ) AS rank
-        FROM provision_versions AS pv
+            1 - (embedding.embedding <=> %s::vector) AS rank
+        FROM provision_embeddings AS embedding
+        JOIN provision_versions AS pv ON pv.version_id = embedding.version_id
         JOIN provisions AS p ON p.id = pv.provision_id
         JOIN laws AS l ON l.id = p.law_id
         WHERE {" AND ".join(conditions)}
-        ORDER BY rank DESC, l.level, p.article_number
+        ORDER BY embedding.embedding <=> %s::vector, pv.version_id
         LIMIT %s
     """
-    params: list[object] = []
-    if place is not None:
-        params.append(place)
-    # The rank expression's query parameter precedes the WHERE parameters.
-    params.extend([query, *filter_params, limit])
-
+    params = [
+        *cte_params,
+        query_vector,
+        *filter_params,
+        query_vector,
+        limit,
+    ]
     with psycopg.connect(_database_url(), row_factory=dict_row) as connection:
         if place is not None:
             _validate_place(connection, place)
         rows = connection.execute(sql, params).fetchall()
     return [SearchResult(**row) for row in rows]
+
+
+def search_law_hybrid(
+    query: str,
+    as_of: date | str | None = None,
+    place: str | None = None,
+    level: str | None = None,
+    limit: int = 5,
+) -> list[SearchResult]:
+    """Fuse BM25 and BGE-M3 rankings with reciprocal rank fusion."""
+    if not query.strip():
+        raise ValueError("Search query must not be empty")
+    if limit < 1:
+        raise ValueError("Search limit must be positive")
+
+    candidate_limit = max(limit * 5, 50)
+    lexical_results = search_law(
+        query, as_of, place=place, level=level, limit=candidate_limit
+    )
+    try:
+        dense_results = search_law_dense(
+            query, as_of, place=place, level=level, limit=candidate_limit
+        )
+    except (ImportError, OSError, ValueError, RuntimeError, psycopg.Error) as exc:
+        raise DenseSearchUnavailableError(
+            "dense_unavailable: dense retrieval could not complete"
+        ) from exc
+
+    fused: dict[str, tuple[SearchResult, float]] = {}
+    for results in (lexical_results, dense_results):
+        for rank, result in enumerate(results, start=1):
+            version_id = result["version_id"]
+            contribution = 1 / (_RRF_K + rank)
+            existing = fused.get(version_id)
+            if existing is None:
+                fused[version_id] = (result, contribution)
+            else:
+                fused[version_id] = (existing[0], existing[1] + contribution)
+
+    for version_id, (result, score) in list(fused.items()):
+        if _is_exact_citation_match(query, result):
+            fused[version_id] = (result, score + _RRF_EXACT_CITATION_BOOST)
+
+    ranked = sorted(
+        fused.values(),
+        key=lambda item: (
+            -item[1],
+            item[0]["law_id"],
+            item[0]["article_number"],
+            item[0]["version_id"],
+        ),
+    )
+    return [
+        SearchResult(**{**result, "rank": score})
+        for result, score in ranked[:limit]
+    ]
 
 
 def applicable_law(

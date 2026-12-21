@@ -1,4 +1,5 @@
 CREATE EXTENSION IF NOT EXISTS btree_gist;
+CREATE EXTENSION IF NOT EXISTS vector;
 
 CREATE TABLE places (
     id               TEXT PRIMARY KEY,
@@ -48,6 +49,17 @@ CREATE TABLE provision_versions (
 
 CREATE INDEX idx_pv_provision_dates ON provision_versions (provision_id, valid_from, valid_to);
 CREATE INDEX idx_pv_content_hash ON provision_versions (content_hash);
+
+CREATE TABLE provision_embeddings (
+    version_id TEXT NOT NULL REFERENCES provision_versions(version_id),
+    model_id   TEXT NOT NULL,
+    embedding  vector(1024) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (version_id, model_id)
+);
+
+CREATE INDEX idx_provision_embeddings_hnsw
+    ON provision_embeddings USING hnsw (embedding vector_cosine_ops);
 
 CREATE FUNCTION reject_provision_version_mutation()
 RETURNS TRIGGER
