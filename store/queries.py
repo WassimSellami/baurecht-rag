@@ -166,6 +166,14 @@ class ApplicableLawResult(TypedDict):
     enabling_references: list[dict[str, str | None]]
 
 
+class ProvisionMetadata(TypedDict):
+    law_id: str
+    law_name: str
+    provision_id: str
+    article_number: str
+    title: str | None
+
+
 class CitationCheckResult(TypedDict):
     provision_id: str
     as_of: date
@@ -1400,6 +1408,47 @@ def applicable_law(
         _validate_place(connection, place)
         rows = connection.execute(sql, params).fetchall()
     return [ApplicableLawResult(**row) for row in rows]
+
+
+def list_provision_metadata(
+    place: str, as_of: date | str
+) -> list[ProvisionMetadata]:
+    """List dated provision titles in a place hierarchy for metadata-based matching."""
+    effective_date = _as_date(as_of)
+    sql = """
+        WITH RECURSIVE place_scope(id) AS (
+            SELECT id FROM places WHERE id = %s
+            UNION ALL
+            SELECT parent.parent_id
+            FROM places AS parent
+            JOIN place_scope AS scope ON parent.id = scope.id
+            WHERE parent.parent_id IS NOT NULL
+        )
+        SELECT
+            l.id AS law_id,
+            l.short_name AS law_name,
+            p.id AS provision_id,
+            p.article_number,
+            p.title
+        FROM provisions AS p
+        JOIN laws AS l ON l.id = p.law_id
+        WHERE l.place_id IN (SELECT id FROM place_scope)
+          AND EXISTS (
+              SELECT 1
+              FROM provision_versions AS pv
+              WHERE pv.provision_id = p.id
+                AND pv.valid_from <= %s
+                AND (pv.valid_to IS NULL OR pv.valid_to >= %s)
+          )
+        ORDER BY l.id, p.article_number
+    """
+    with psycopg.connect(_database_url(), row_factory=dict_row) as connection:
+        _validate_place(connection, place)
+        rows = connection.execute(
+            sql,
+            (place, effective_date, effective_date),
+        ).fetchall()
+    return [ProvisionMetadata(**row) for row in rows]
 
 
 def check_citation(

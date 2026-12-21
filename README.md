@@ -82,6 +82,37 @@ unembedded passages. If BGE-M3 is unavailable, it shows a degraded-mode notice
 and returns keyword/graph results. An empty relevant result is reported
 separately from missing corpus coverage.
 
+## Local question-answering CLI
+
+The optional LangGraph CLI uses the existing local hybrid retrieval function
+and supports Gemini (default) or Groq's official Python SDK. It makes at most
+one model request, checks every quote against its retrieved passage, and
+confirms the passage version is valid on the explicitly supplied effective
+date. It abstains when the evidence is missing or inconclusive. This is not
+legal advice.
+
+Set `LLM_PROVIDER=gemini` or `LLM_PROVIDER=groq` in `.env`. For Groq, set
+`GROQ_API_KEY`; `GROQ_MODEL` defaults to `openai/gpt-oss-120b`.
+
+From the repository root in PowerShell, create `.env` only if it does not
+already exist, then set `GEMINI_API_KEY` and choose a `GEMINI_MODEL` available
+on your Google AI Studio free tier:
+
+```powershell
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+python -m pip install -e ".[agent]"
+baurecht-agent --question "Was ist der Unterschied zwischen WR und WA?" --place-id de-by-passau --as-of 2025-01-01
+```
+
+For comparison questions, the CLI can resolve short forms against dated
+provision-title metadata and retrieve each missing defining provision.
+Add `--debug-retrieval` to print the ranked passages sent to the selected
+provider on stderr; stdout remains JSON.
+
+The effective date is independent of any filing or event date in the question.
+The local PostgreSQL database must be running and populated with passages.
+Retrieval/search ranking is unchanged.
+
 The Compose image is PostgreSQL 16. If the existing `pgdata` volume was created by
 the previous PostgreSQL 17 configuration, back it up and migrate it with
 `pg_dump`/`pg_restore` before starting PostgreSQL 16. Do not remove the volume to
