@@ -123,6 +123,22 @@ button:disabled { opacity: .65; cursor: wait; transform: none; }
 .status.is-error { color: #a23832; }
 .status.is-warning { color: #805c16; }
 
+.answer-panel {
+  margin: 18px 0;
+  padding: 18px 20px;
+  border: 1px solid #cbded2;
+  border-radius: 14px;
+  background: #f2f8f3;
+}
+
+.answer-panel h3 { margin-bottom: 9px; font-size: 15px; }
+.answer-text { margin-bottom: 10px; font-size: 13px; line-height: 1.65; }
+.answer-condition, .answer-notice { margin-bottom: 8px; color: #586860; font-size: 11px; }
+.answer-notice { color: #805c16; }
+.answer-panel blockquote { margin: 10px 0 0; padding: 10px 12px; border-left: 2px solid var(--amber); background: #fff; font-size: 11px; line-height: 1.6; }
+.answer-panel blockquote p { margin: 5px 0; white-space: pre-wrap; }
+.answer-panel a { color: var(--green); font-weight: 600; }
+
 .results-list { display: grid; gap: 12px; }
 
 .result-card {

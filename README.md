@@ -82,6 +82,120 @@ unembedded passages. If BGE-M3 is unavailable, it shows a degraded-mode notice
 and returns keyword/graph results. An empty relevant result is reported
 separately from missing corpus coverage.
 
+## Production deployment with Coolify
+
+`compose.prod.yml` builds the production app from `Dockerfile` and runs it
+alongside PostgreSQL 16 with pgvector. The app binds internally on port `8000`;
+do not publish that port or the database port to the VM host. Do not configure
+the public Coolify domain until the first-boot steps below are complete. Then
+configure the HTTPS proxy for the app service's port `8000`, initially using
+the placeholder hostname `baurecht.example.invalid`; replace it only after
+choosing a hostname and configuring DNS. `GET /readyz` is the readiness
+endpoint. It stays unavailable until BGE-M3 is warmed and the restored
+database has the required tables/extensions plus dated versions, passages,
+embeddings, and graph edges. The Compose `pg_isready` check only confirms that
+PostgreSQL accepts connections; the app's `30m` health-check `start_period` is
+only a startup grace period, not a readiness guarantee.
+
+Set these as Coolify runtime secrets/environment values, not in source control:
+
+- `DB_PASSWORD`: a strong database password. The app receives the host, port,
+  database, user, and password as separate `PG*` settings; URI escaping is not
+  required. Existing local `DATABASE_URL` configuration remains supported.
+- `GROQ_API_KEY` and `GEMINI_API_KEY`.
+- `GEMINI_MODEL`, set to a model available to the Google account. `GROQ_MODEL`
+  is optional and defaults to `openai/gpt-oss-120b`.
+- `MCP_BEARER_TOKEN`: a randomly generated token of at least 32 characters.
+- `MCP_HTTP_ENABLED`: leave `false` (the default) until authentication has been
+  confirmed with the first intended MCP client. After restore/readiness, enable
+  it only while the app remains private, then verify the first client before
+  configuring the public domain. Invalid values prevent startup.
+
+The public UI enforces a 16 KiB request-body cap, 2,000-character question
+limit, two concurrent searches, and 12 requests per minute per peer IP. It
+tries Groq first and uses Gemini only for a timeout, rate limit, or temporary
+provider/connection failure. Both drafts go through the existing citation and
+effective-date verifier. If provider generation is unavailable, the response
+shows the retrieved passages; if retrieval has no evidence, it does not ask a
+model to answer without evidence. Provider keys are used only by the server.
+
+The persistent volumes are `baurechtrag-prod-pgdata` (database) and
+`baurechtrag-prod-bge-cache` (BGE-M3/Hugging Face model cache). The production
+database is deliberately not initialized with a demo corpus. Before opening
+the public route, make a full logical backup of the populated Docker Desktop
+database (including provision versions/validity dates, passage chunks,
+embeddings, and graph edges), transfer that backup securely to the VM, and
+restore it into the new PostgreSQL database. With the local Compose database
+published on `127.0.0.1:5432`, create a custom-format backup from a machine with
+a compatible `pg_dump` client (it prompts for the local database password):
+
+```powershell
+pg_dump --host=127.0.0.1 --port=5432 --username=baurecht --format=custom `
+  --file=baurecht.dump --dbname=baurecht
+```
+
+Transfer `baurecht.dump` securely to the Linux VM, then restore it into the
+empty production database with:
+
+```sh
+docker compose -f compose.prod.yml exec -T db pg_restore \
+  --no-owner --no-acl --exit-on-error -U baurecht -d baurecht < baurecht.dump
+```
+
+First-boot order (the `db` service's `pg_isready` check is only a connection
+check, not evidence that the dump has been restored):
+
+1. Configure the Coolify runtime variables above. Start only the `db` service
+   from this Compose project:
+
+   ```sh
+   docker compose -f compose.prod.yml up -d db
+   ```
+2. Transfer and restore the populated custom-format dump using the command
+   above. Do not start public traffic while restoring.
+3. Start the `app` service:
+
+   ```sh
+   docker compose -f compose.prod.yml up -d app
+   ```
+
+   The app loads and warms BGE-M3, then `/readyz` checks the schema/extensions
+   and that versions, passages, embeddings, and graph edges are present. Keep
+   the Coolify domain unset. After `/readyz` returns `200` and the public-passage
+   review below is complete, enable MCP privately (if needed), confirm bearer
+   authentication with the intended client, and only then configure the public
+   domain. If Coolify starts both services together, leave external routing
+   disabled until those conditions are met.
+
+This describes the handoff only; no transfer or restore is performed by this
+project. Do not copy PostgreSQL's data directory between major versions. Check
+the source/target PostgreSQL compatibility before restoring. The local Compose
+password must not be reused for production. The root `.dockerignore` excludes
+`.env` files, common database dump/archive formats, `data/`, `.git`, and Python
+virtual environments from the `COPY . .` build context.
+
+With `MCP_HTTP_ENABLED=false`, `/mcp` is not mounted. When enabled, the same
+app process exposes only the read-only
+`search_law(question, place_id, as_of, limit=5)` tool using Streamable HTTP at
+`/mcp`. Every MCP request must include `Authorization: Bearer
+<MCP_BEARER_TOKEN>`; no anonymous access is enabled. MCP uses the existing
+retrieval function and in-process BGE-M3 instance, returns passages/citations,
+and does not invoke either LLM provider. Confirm that the intended MCP client
+supports Streamable HTTP and bearer-token authentication while the app is
+private; leave the flag false if authentication or compatibility cannot be
+confirmed. Compatibility is not claimed for every chat application. The local
+`stdio` MCP command remains unchanged.
+
+Before launch, also review whether the source passages and full parent
+provisions are permitted to be displayed publicly. Neither the database restore
+nor that content review has been done here.
+
+ARM64 note: neither image's published ARM64 manifest nor the ARM64
+availability/performance of the `sentence-transformers`/PyTorch dependency
+stack and BGE-M3 inference have been verified by inspection. Not pinning a
+platform in Compose does not itself guarantee ARM64 support. Confirm these on
+the target Oracle Cloud ARM64 VM before deployment.
+
 ## Local question-answering CLI
 
 The optional LangGraph CLI uses the existing local hybrid retrieval function
@@ -156,10 +270,11 @@ Example `search_law` call:
 }
 ```
 
-The Compose image is PostgreSQL 16. If the existing `pgdata` volume was created by
-the previous PostgreSQL 17 configuration, back it up and migrate it with
-`pg_dump`/`pg_restore` before starting PostgreSQL 16. Do not remove the volume to
-resolve a version mismatch; it may contain local law data.
+The local Compose image is PostgreSQL 16. If its existing `pgdata` volume was
+created by the previous PostgreSQL 17 configuration, back it up and migrate it
+with `pg_dump`/`pg_restore` before starting PostgreSQL 16. Do not remove the
+volume to resolve a version mismatch; it may contain local law data. The
+production Compose file uses its own separately named persistent volume.
 
 ## Sources and licences
 

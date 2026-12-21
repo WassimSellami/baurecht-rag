@@ -12,11 +12,11 @@ from math import log
 from typing import Literal, NotRequired, TypedDict
 
 import psycopg
+from psycopg.conninfo import make_conninfo
 from psycopg.rows import dict_row
 
 from store.embeddings import MODEL_ID, encode_texts, vector_literal
 
-_DEFAULT_DATABASE_URL = "postgresql://baurecht:baurecht@localhost:5432/baurecht"
 _LOG = logging.getLogger(__name__)
 _LAW_LEVELS = {"eu", "federal", "state", "municipal"}
 _BM25_K1 = 1.5
@@ -190,8 +190,28 @@ class DenseSearchUnavailableError(RuntimeError):
     code: Literal["dense_unavailable"] = "dense_unavailable"
 
 
-def _database_url() -> str:
-    return os.environ.get("DATABASE_URL", _DEFAULT_DATABASE_URL)
+def database_conninfo() -> str:
+    """Return a safely escaped connection string from PG* settings or DATABASE_URL."""
+    pg_parameters = ("PGHOST", "PGPORT", "PGDATABASE", "PGUSER")
+    if all(os.environ.get(name) for name in pg_parameters):
+        return make_conninfo(
+            host=os.environ["PGHOST"],
+            port=os.environ["PGPORT"],
+            dbname=os.environ["PGDATABASE"],
+            user=os.environ["PGUSER"],
+            password=os.environ.get("PGPASSWORD", ""),
+        )
+
+    database_url = os.environ.get("DATABASE_URL")
+    if database_url:
+        return database_url
+    return make_conninfo(
+        host=os.environ.get("PGHOST", "localhost"),
+        port=os.environ.get("PGPORT", "5432"),
+        dbname=os.environ.get("PGDATABASE", "baurecht"),
+        user=os.environ.get("PGUSER", "baurecht"),
+        password=os.environ.get("PGPASSWORD", "baurecht"),
+    )
 
 
 def _as_date(value: date | str) -> date:
@@ -221,7 +241,7 @@ def _get_version(
 def get_norm_record(provision_id: str, as_of: date | str) -> VersionRecord | None:
     """Return a version and its citation metadata on the requested date."""
     effective_date = _as_date(as_of)
-    with psycopg.connect(_database_url(), row_factory=dict_row) as connection:
+    with psycopg.connect(database_conninfo(), row_factory=dict_row) as connection:
         return _get_version(connection, provision_id, effective_date)
 
 
@@ -233,7 +253,7 @@ def get_norm(provision_id: str, as_of: date | str) -> str | None:
 
 def list_versions(provision_id: str) -> list[VersionRecord]:
     """Return every stored version of a provision, oldest first."""
-    with psycopg.connect(_database_url(), row_factory=dict_row) as connection:
+    with psycopg.connect(database_conninfo(), row_factory=dict_row) as connection:
         rows = connection.execute(
             f"""
             SELECT {_VERSION_COLUMNS}
@@ -284,7 +304,7 @@ def diff_versions(
     """Compare the versions valid on two dates; return None if either is absent."""
     date_a = _as_date(date_a)
     date_b = _as_date(date_b)
-    with psycopg.connect(_database_url(), row_factory=dict_row) as connection:
+    with psycopg.connect(database_conninfo(), row_factory=dict_row) as connection:
         version_a = _get_version(connection, provision_id, date_a)
         version_b = _get_version(connection, provision_id, date_b)
 
@@ -469,7 +489,7 @@ def search_law(
         WHERE {" AND ".join(conditions) if conditions else "TRUE"}
     """
 
-    with psycopg.connect(_database_url(), row_factory=dict_row) as connection:
+    with psycopg.connect(database_conninfo(), row_factory=dict_row) as connection:
         if place is not None:
             _validate_place(connection, place)
         rows = connection.execute(sql, [*cte_params, *params]).fetchall()
@@ -520,7 +540,7 @@ def _passage_coverage(
         params.append(level)
     if place is not None:
         conditions.append("l.place_id IN (SELECT id FROM place_scope)")
-    with psycopg.connect(_database_url()) as connection:
+    with psycopg.connect(database_conninfo()) as connection:
         if place is not None:
             _validate_place(connection, place)
         eligible, embedded = connection.execute(
@@ -611,7 +631,7 @@ def search_law_dense(
         query_vector,
         limit,
     ]
-    with psycopg.connect(_database_url(), row_factory=dict_row) as connection:
+    with psycopg.connect(database_conninfo(), row_factory=dict_row) as connection:
         if place is not None:
             _validate_place(connection, place)
         rows = connection.execute(sql, params).fetchall()
@@ -696,7 +716,7 @@ def _search_exact_citation(
         LIMIT %s
     """
     citation_fallback = None
-    with psycopg.connect(_database_url(), row_factory=dict_row) as connection:
+    with psycopg.connect(database_conninfo(), row_factory=dict_row) as connection:
         if place is not None:
             _validate_place(connection, place)
         rows = connection.execute(
@@ -790,7 +810,7 @@ def _expand_graph_candidates(
         """
         incoming_params.extend([as_of, as_of])
 
-    with psycopg.connect(_database_url(), row_factory=dict_row) as connection:
+    with psycopg.connect(database_conninfo(), row_factory=dict_row) as connection:
         if place is not None:
             _validate_place(connection, place)
         rows = connection.execute(
@@ -1404,7 +1424,7 @@ def applicable_law(
         topic,
         limit,
     )
-    with psycopg.connect(_database_url(), row_factory=dict_row) as connection:
+    with psycopg.connect(database_conninfo(), row_factory=dict_row) as connection:
         _validate_place(connection, place)
         rows = connection.execute(sql, params).fetchall()
     return [ApplicableLawResult(**row) for row in rows]
@@ -1442,7 +1462,7 @@ def list_provision_metadata(
           )
         ORDER BY l.id, p.article_number
     """
-    with psycopg.connect(_database_url(), row_factory=dict_row) as connection:
+    with psycopg.connect(database_conninfo(), row_factory=dict_row) as connection:
         _validate_place(connection, place)
         rows = connection.execute(
             sql,
@@ -1462,7 +1482,7 @@ def check_citation(
     if not claim_text.strip():
         raise ValueError("Claim text must not be empty")
     effective_date = _as_date(as_of)
-    with psycopg.connect(_database_url(), row_factory=dict_row) as connection:
+    with psycopg.connect(database_conninfo(), row_factory=dict_row) as connection:
         version = _get_version(connection, provision_id, effective_date)
         rows = connection.execute(
             f"""

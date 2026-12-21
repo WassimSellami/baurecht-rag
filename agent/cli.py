@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import httpx
 import json
 import os
 import re
@@ -150,7 +151,7 @@ class ComparisonConcept(TypedDict):
 
 class AgentState(TypedDict):
     question: str
-    place_id: str
+    place_id: str | None
     effective_date: date
     evidence: list[SearchResult]
     evidence_origins: dict[str, str]
@@ -169,6 +170,10 @@ class AgentState(TypedDict):
 
 class DraftOutputError(ValueError):
     """Raised when the model response does not match the required draft shape."""
+
+
+class ProviderUnavailableError(RuntimeError):
+    """Raised when the configured drafting providers cannot produce a response."""
 
 
 def _comparison_abbreviations(question: str) -> tuple[str, str] | None:
@@ -319,14 +324,17 @@ def _parse_draft(response_text: str | None) -> Draft:
 
 
 def _make_drafting_adapter(
-    provider: str, api_key: str, model: str
+    provider: str, api_key: str, model: str, timeout: float | None = None
 ) -> Callable[[str], str | None]:
     if provider == "gemini":
+        http_options: dict[str, object] = {
+            "retry_options": types.HttpRetryOptions(attempts=1),
+        }
+        if timeout is not None:
+            http_options["timeout"] = int(timeout * 1000)
         client = genai.Client(
             api_key=api_key,
-            http_options=types.HttpOptions(
-                retry_options=types.HttpRetryOptions(attempts=1),
-            ),
+            http_options=types.HttpOptions(**http_options),
         )
 
         def draft(payload: str) -> str | None:
@@ -345,7 +353,10 @@ def _make_drafting_adapter(
 
         return draft
 
-    client = Groq(api_key=api_key, max_retries=0)
+    client_options: dict[str, object] = {"api_key": api_key, "max_retries": 0}
+    if timeout is not None:
+        client_options["timeout"] = timeout
+    client = Groq(**client_options)
 
     def draft(payload: str) -> str | None:
         response = client.chat.completions.create(
@@ -383,10 +394,14 @@ def _make_agent(draft_request: Callable[[str], str | None]):
             for rank, passage in enumerate(primary, start=1)
         }
         evidence = list(primary)
-        concepts = _resolve_comparison_concepts(
-            state["question"],
-            state["place_id"],
-            state["effective_date"],
+        concepts = (
+            _resolve_comparison_concepts(
+                state["question"],
+                state["place_id"],
+                state["effective_date"],
+            )
+            if state["place_id"] is not None
+            else None
         )
 
         primary_provision_ids = {passage["provision_id"] for passage in primary}
@@ -728,6 +743,70 @@ def _parse_effective_date(value: str) -> date:
         raise argparse.ArgumentTypeError("Das Datum ist ungültig.") from exc
 
 
+def _is_temporary_provider_failure(provider: str, exc: Exception) -> bool:
+    if isinstance(exc, (TimeoutError, httpx.TimeoutException, httpx.NetworkError)):
+        return True
+    if provider == "groq" and isinstance(exc, GroqAPIError):
+        status = getattr(exc, "status_code", None)
+        return (
+            status is None
+            or status in (408, 429)
+            or (isinstance(status, int) and status >= 500)
+        )
+    if provider == "gemini" and isinstance(exc, APIError):
+        status = getattr(exc, "code", None)
+        return status in (408, 429) or (isinstance(status, int) and status >= 500)
+    return False
+
+
+def _make_production_drafting_adapter() -> Callable[[str], str | None]:
+    groq_key = os.environ.get("GROQ_API_KEY", "").strip()
+    gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    groq_model = os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b").strip()
+    gemini_model = os.environ.get("GEMINI_MODEL", "").strip()
+    if not groq_key or not groq_model or not gemini_key or not gemini_model:
+        raise ProviderUnavailableError("Both production provider configurations are required.")
+
+    groq_draft = _make_drafting_adapter("groq", groq_key, groq_model, timeout=30)
+    gemini_draft = _make_drafting_adapter("gemini", gemini_key, gemini_model, timeout=30)
+
+    def draft(payload: str) -> str | None:
+        try:
+            return groq_draft(payload)
+        except (GroqAPIError, TimeoutError, httpx.TimeoutException, httpx.NetworkError) as exc:
+            if not _is_temporary_provider_failure("groq", exc):
+                raise ProviderUnavailableError("Groq rejected the request.") from exc
+            try:
+                return gemini_draft(payload)
+            except (
+                APIError,
+                TimeoutError,
+                httpx.TimeoutException,
+                httpx.NetworkError,
+            ) as fallback_exc:
+                raise ProviderUnavailableError(
+                    "Neither configured provider could complete the request."
+                ) from fallback_exc
+
+    return draft
+
+
+def answer_question(
+    question: str, place_id: str | None, effective_date: date
+) -> dict[str, object]:
+    """Run the production Groq/Gemini draft path through the existing verifier."""
+    initial_state: AgentState = {
+        "question": question,
+        "place_id": place_id,
+        "effective_date": effective_date,
+        "evidence": [],
+        "evidence_origins": {},
+        "debug_retrieval": False,
+        "llm_provider": "groq",
+    }
+    return _make_agent(_make_production_drafting_adapter()).invoke(initial_state)
+
+
 def _arguments(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Lokale, beleggeprüfte Fragen zu bayerischem Baurecht."
@@ -827,9 +906,12 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     except psycopg.Error as exc:
         detail = str(exc)
-        database_url = os.environ.get("DATABASE_URL", "")
-        if database_url:
-            detail = detail.replace(database_url, "[redacted]")
+        for secret in (
+            os.environ.get("DATABASE_URL", ""),
+            os.environ.get("PGPASSWORD", ""),
+        ):
+            if secret:
+                detail = detail.replace(secret, "[redacted]")
         print(
             f"Fehler beim Abruf oder bei der Gültigkeitsprüfung "
             f"({type(exc).__name__}): {detail}",

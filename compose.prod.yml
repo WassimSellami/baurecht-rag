@@ -1,0 +1,60 @@
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: baurecht
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in Coolify}
+      POSTGRES_DB: baurecht
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U baurecht -d baurecht"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGPORT: "5432"
+      PGDATABASE: baurecht
+      PGUSER: baurecht
+      PGPASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in Coolify}
+      GROQ_API_KEY: ${GROQ_API_KEY:?Set GROQ_API_KEY in Coolify}
+      GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-120b}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:?Set GEMINI_API_KEY in Coolify}
+      GEMINI_MODEL: ${GEMINI_MODEL:?Set GEMINI_MODEL in Coolify}
+      MCP_BEARER_TOKEN: ${MCP_BEARER_TOKEN:?Set MCP_BEARER_TOKEN in Coolify}
+      MCP_HTTP_ENABLED: ${MCP_HTTP_ENABLED:-false}
+      HF_HOME: /model-cache
+      PGCONNECT_TIMEOUT: "5"
+      USE_TF: "0"
+    expose:
+      - "8000"
+    volumes:
+      - bge-cache:/model-cache
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=3)"
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30m
+
+volumes:
+  pgdata:
+    name: baurechtrag-prod-pgdata
+  bge-cache:
+    name: baurechtrag-prod-bge-cache

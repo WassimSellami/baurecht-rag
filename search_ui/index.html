@@ -3,8 +3,8 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="Local search over the BaurechtRAG legal corpus">
-    <title>BaurechtRAG | Retrieval Lab</title>
+    <meta name="description" content="Search and ask questions over the BaurechtRAG legal corpus">
+    <title>BaurechtRAG | Legal Search</title>
     <link rel="stylesheet" href="/styles.css">
     <script src="/app.js" defer></script>
   </head>
@@ -13,14 +13,14 @@
       <header class="masthead">
         <div class="brand-mark" aria-hidden="true">BR</div>
         <div>
-          <h1>Search building law</h1>
+          <h1>Ask about building law</h1>
         </div>
       </header>
 
       <section class="search-panel" aria-labelledby="search-title">
-        <h2 id="search-title">Search the corpus</h2>
+        <h2 id="search-title">Ask the corpus</h2>
         <form id="search-form">
-          <textarea id="query" name="query" rows="2" required aria-label="Search query"
+          <textarea id="query" name="query" rows="2" maxlength="2000" required aria-label="Search query"
             placeholder="e.g. Darf ein Carport in Passau ohne Baugenehmigung errichtet werden?"></textarea>
 
           <div class="scope-fields">
@@ -36,7 +36,7 @@
           </div>
           <div class="form-footer">
             <button id="submit" type="submit">
-              <span>Search passages</span>
+              <span>Ask question</span>
               <span class="button-arrow" aria-hidden="true">→</span>
             </button>
           </div>
@@ -51,12 +51,13 @@
           </div>
           <p id="result-count" class="result-count"></p>
         </div>
-        <p id="status" class="status" role="status">Enter a question to search the local corpus.</p>
+        <p id="status" class="status" role="status">Enter a question to retrieve and verify legal passages.</p>
+        <section id="answer-panel" class="answer-panel" aria-live="polite" hidden></section>
         <div id="results" class="results-list"></div>
       </section>
 
       <footer>
-        <span>Local retrieval only</span>
+        <span>Evidence-backed search</span>
         <span>AI search aid · Not legal advice</span>
       </footer>
     </main>
