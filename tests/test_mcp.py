@@ -33,6 +33,21 @@ class ToolTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             server.resolve_references("BayBO Art. 57", "2025-01-01", "other")
 
+    def test_place_names_and_invalid_place_errors(self):
+        details = {"results": [], "dense_status": "available", "notice": None}
+        with patch.object(server, "search_law_hybrid_detailed", return_value=details) as search:
+            server.search_law("WR und WA", " Passau ", "2026-01-01")
+            self.assertEqual(search.call_args.kwargs["place"], "de-by-passau")
+        with patch.object(server.queries, "applicable_law", return_value=[]) as lookup:
+            server.applicable_law("carport", "Stadt Passau", "2026-01-01")
+            self.assertEqual(lookup.call_args.args[1], "de-by-passau")
+        with patch.object(
+            server, "search_law_hybrid_detailed", side_effect=ValueError("Unknown place: Munich")
+        ):
+            error = server.search_law("WR", "Munich", "2026-01-01")["error"]
+            self.assertEqual(error["code"], "invalid_input")
+            self.assertIn("Unknown place", error["message"])
+
     def test_tools_delegate_to_existing_queries(self):
         with patch.object(
             server.queries, "list_versions", return_value=[{"version_id": "v1"}]

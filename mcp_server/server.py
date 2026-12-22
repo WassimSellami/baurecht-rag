@@ -8,6 +8,7 @@ import sys
 import time
 from datetime import date
 from pathlib import Path
+from typing import Literal
 
 import psycopg
 from dotenv import load_dotenv
@@ -63,11 +64,27 @@ def _serialize_result(result: SearchResult) -> dict[str, str | None]:
     }
 
 
+def _normalize_place_id(value: str) -> str:
+    value = value.strip()
+    return {
+        "passau": "de-by-passau",
+        "stadt passau": "de-by-passau",
+        "bayern": "de-by",
+        "bavaria": "de-by",
+        "deutschland": "de",
+        "germany": "de",
+    }.get(value.casefold(), value)
+
+
 @mcp.tool()
 def search_law(
-    question: str, place_id: str, as_of: str, limit: int = 5, level: str | None = None
+    question: str,
+    place_id: str,
+    as_of: str,
+    limit: int = 5,
+    level: Literal["eu", "federal", "state", "municipal"] | None = None,
 ) -> dict[str, object]:
-    """Search dated legal passages for a question at a place."""
+    """Search law as of YYYY-MM-DD. Places: de-by-passau (or Passau), de-by (Bayern), de (Deutschland). Omit level to search all jurisdiction levels."""
     print("search_law entered", file=sys.stderr, flush=True)
 
     if not question.strip() or len(question) > 2000:
@@ -84,7 +101,7 @@ def search_law(
         started_at = time.perf_counter()
         details = search_law_hybrid_detailed(
             question.strip(),
-            place=place_id.strip(),
+            place=_normalize_place_id(place_id),
             as_of=effective_date,
             limit=limit,
             level=level,
@@ -104,7 +121,24 @@ def search_law(
                 "message": "The local database query failed.",
             }
         }
-    except (ImportError, OSError, RuntimeError, ValueError) as exc:
+    except ValueError as exc:
+        message = str(exc)
+        if message.startswith(("Unknown place:", "Unknown law level:")):
+            return {
+                "error": {
+                    "code": "invalid_input",
+                    "message": message
+                    + ". Use de-by-passau (Passau), de-by (Bayern), or de (Deutschland); level may be eu, federal, state, municipal, or omitted.",
+                }
+            }
+        print(type(exc).__name__, file=sys.stderr, flush=True)
+        return {
+            "error": {
+                "code": "retrieval_error",
+                "message": "The law search could not be completed.",
+            }
+        }
+    except (ImportError, OSError, RuntimeError) as exc:
         print(type(exc).__name__, file=sys.stderr, flush=True)
         return {
             "error": {
@@ -184,7 +218,7 @@ def applicable_law(topic: str, place_id: str, as_of: str, limit: int = 10) -> di
         raise ValueError("limit must be an integer from 1 to 10.")
     return {
         "results": queries.applicable_law(
-            topic.strip(), place_id.strip(), _parse_effective_date(as_of), limit
+            topic.strip(), _normalize_place_id(place_id), _parse_effective_date(as_of), limit
         )
     }
 
