@@ -74,7 +74,7 @@ _MCP_HTTP_ENABLED = _mcp_http_enabled()
 async def _lifespan(_: Starlette):
     global _READY
     token = os.environ.get("MCP_BEARER_TOKEN", "")
-    if _MCP_HTTP_ENABLED and len(token) < 32:
+    if _MCP_HTTP_ENABLED and token and len(token) < 32:
         raise RuntimeError("MCP_BEARER_TOKEN must contain at least 32 characters.")
 
     encode_texts(["BaurechtRAG readiness warmup"])
@@ -197,7 +197,7 @@ def _ask_response(request: SearchRequest) -> dict[str, object]:
         return response
 
     evidence = result["evidence"]
-    answer_notice = result.get("reason", "")
+    answer_notice = result.get("reason") or ""
     llm_provider = result.get("llm_provider", "")
     
     # Prefix answer_notice with provider info if provider is present
@@ -387,11 +387,8 @@ class MCPBearerAuth:
                 else b""
             )
             if not expected:
-                response = JSONResponse(
-                    {"error": "MCP authentication is not configured"},
-                    503,
-                )
-                await response(scope, receive, send)
+                # No bearer token configured: allow unauthenticated MCP access
+                await self.app(scope, receive, send)
                 return
             if not hmac.compare_digest(supplied, expected):
                 response = JSONResponse(

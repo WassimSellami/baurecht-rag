@@ -106,16 +106,15 @@ Set these as Coolify runtime secrets/environment values, not in source control:
 - `GROQ_API_KEY` and `GEMINI_API_KEY`.
 - `GEMINI_MODEL`, set to a model available to the Google account. `GROQ_MODEL`
   is optional and defaults to `openai/gpt-oss-120b`.
-- `MCP_BEARER_TOKEN`: a randomly generated token of at least 32 characters.
-- `MCP_HTTP_ENABLED`: leave `false` (the default) until authentication has been
-  confirmed with the first intended MCP client. After restore/readiness, enable
-  it only while the app remains private, then verify the first client before
-  configuring the public domain. Invalid values prevent startup.
+- `MCP_BEARER_TOKEN`: leave empty for unauthenticated access, or set a randomly
+  generated token of at least 32 characters to require bearer authentication.
+- `MCP_HTTP_ENABLED`: set to `true` to enable HTTP MCP. The default is `false`;
+  invalid values prevent startup.
 
 The public UI enforces a 16 KiB request-body cap, 2,000-character question
 limit, two concurrent searches, and 12 requests per minute per peer IP. It
-tries Groq first and uses Gemini only for a timeout, rate limit, or temporary
-provider/connection failure. Both drafts go through the existing citation and
+tries Groq first and retries with Gemini if Groq fails or its draft does not
+pass citation verification. Both drafts go through the existing citation and
 effective-date verifier. If provider generation is unavailable, the response
 shows the retrieved passages; if retrieval has no evidence, it does not ask a
 model to answer without evidence. Provider keys are used only by the server.
@@ -163,10 +162,9 @@ check, not evidence that the dump has been restored):
    The app loads and warms BGE-M3, then `/readyz` checks the schema/extensions
    and that versions, passages, embeddings, and graph edges are present. Keep
    the Coolify domain unset. After `/readyz` returns `200` and the public-passage
-   review below is complete, enable MCP privately (if needed), confirm bearer
-   authentication with the intended client, and only then configure the public
-   domain. If Coolify starts both services together, leave external routing
-   disabled until those conditions are met.
+   review below is complete, enable MCP if needed and verify the intended client
+   before configuring the public domain. If Coolify starts both services together,
+   leave external routing disabled until those conditions are met.
 
 This describes the handoff only; no transfer or restore is performed by this
 project. Do not copy PostgreSQL's data directory between major versions. Check
@@ -178,13 +176,12 @@ virtual environments from the `COPY . .` build context.
 With `MCP_HTTP_ENABLED=false`, `/mcp` is not mounted. When enabled, the same
 app process exposes only the read-only
 `search_law(question, place_id, as_of, limit=5)` tool using Streamable HTTP at
-`/mcp`. Every MCP request must include `Authorization: Bearer
-<MCP_BEARER_TOKEN>`; no anonymous access is enabled. MCP uses the existing
+`/mcp/`. With an empty `MCP_BEARER_TOKEN`, anyone who can reach the endpoint
+can use it. If a token is configured, MCP requests must include
+`Authorization: Bearer <MCP_BEARER_TOKEN>`. MCP uses the existing
 retrieval function and in-process BGE-M3 instance, returns passages/citations,
 and does not invoke either LLM provider. Confirm that the intended MCP client
-supports Streamable HTTP and bearer-token authentication while the app is
-private; leave the flag false if authentication or compatibility cannot be
-confirmed. Compatibility is not claimed for every chat application. The local
+supports Streamable HTTP. Compatibility is not claimed for every chat application. The local
 `stdio` MCP command remains unchanged.
 
 Before launch, also review whether the source passages and full parent

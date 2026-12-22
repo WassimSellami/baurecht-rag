@@ -12,13 +12,31 @@ from pathlib import Path
 import psycopg
 from dotenv import load_dotenv
 from mcp.server.fastmcp import FastMCP
+from mcp.server.transport_security import TransportSecuritySettings
 
 from store.queries import SearchResult, search_law_hybrid
 
 _REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 _DATE_PATTERN = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
-mcp = FastMCP("baurecht-rag")
+mcp = FastMCP(
+    "baurecht-rag",
+    transport_security=TransportSecuritySettings(
+        enable_dns_rebinding_protection=True,
+        allowed_hosts=[
+            "127.0.0.1:*",
+            "localhost:*",
+            "[::1]:*",
+            "127.0.0.1",
+            "localhost",
+            "[::1]",
+            "130.110.112.98:*",
+            "130.110.112.98",
+            "baurecht.130.110.112.98.sslip.io:*",
+            "baurecht.130.110.112.98.sslip.io",
+        ],
+    ),
+)
 
 
 def _parse_effective_date(value: str) -> date:
