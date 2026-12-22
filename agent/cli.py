@@ -346,7 +346,6 @@ def _make_drafting_adapter(
                     response_mime_type="application/json",
                     temperature=0,
                     max_output_tokens=_MAX_OUTPUT_TOKENS,
-                    reasoning_effort="low",
                 ),
             )
             return response.text
