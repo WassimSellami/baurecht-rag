@@ -198,13 +198,24 @@ def _ask_response(request: SearchRequest) -> dict[str, object]:
 
     evidence = result["evidence"]
     answer_notice = result.get("reason", "")
-    if result.get("answer") is None:
+    llm_provider = result.get("llm_provider", "")
+    
+    # Prefix answer_notice with provider info if provider is present
+    if llm_provider:
+        llm_prefix = f"{llm_provider.capitalize()}: "
         if "Gemini" in answer_notice and "Groq" in answer_notice:
-            answer_notice = f"{answer_notice} Gemini and Groq both failed."
+            answer_notice = f"{llm_prefix}Neither Gemini nor Groq could generate an answer. Gemini and Groq both failed."
         elif "Gemini" in answer_notice:
-            answer_notice = f"Gemini: {answer_notice}"
+            answer_notice = f"{llm_prefix}Gemini: {answer_notice}"
         elif "Groq" in answer_notice:
-            answer_notice = f"Groq: {answer_notice}"
+            answer_notice = f"{llm_prefix}Groq: {answer_notice}"
+        elif not answer_notice.startswith(tuple(f"{p}:" for p in ["Gemini", "Groq"])):
+            # Add provider prefix if not already present
+            answer_notice = f"{llm_prefix}{answer_notice}"
+    
+    # If answer is None, also ensure notice reflects the failure
+    if result.get("answer") is None and not answer_notice.startswith(tuple(f"{p}:" for p in ["Gemini", "Groq"])):
+        answer_notice = f"{llm_provider.capitalize() if llm_provider else ''}: Neither Gemini nor Groq could generate an answer."
 
     response: dict[str, object] = {
         "mode": "hybrid",
@@ -225,7 +236,8 @@ def _ask_response(request: SearchRequest) -> dict[str, object]:
         "answer": result["answer"],
         "conditions": result["conditions"],
         "citations": result["citations"],
-        "answer_notice": answer_notice or result.get("reason"),
+        "answer_notice": answer_notice,
+        "llm_provider": llm_provider,
     }
     return response
 
