@@ -197,6 +197,15 @@ def _ask_response(request: SearchRequest) -> dict[str, object]:
         return response
 
     evidence = result["evidence"]
+    answer_notice = result.get("reason", "")
+    if result.get("answer") is None:
+        if "Gemini" in answer_notice and "Groq" in answer_notice:
+            answer_notice = f"{answer_notice} Gemini and Groq both failed."
+        elif "Gemini" in answer_notice:
+            answer_notice = f"Gemini: {answer_notice}"
+        elif "Groq" in answer_notice:
+            answer_notice = f"Groq: {answer_notice}"
+
     response: dict[str, object] = {
         "mode": "hybrid",
         "results": [serialize_result(passage) for passage in evidence],
@@ -216,7 +225,7 @@ def _ask_response(request: SearchRequest) -> dict[str, object]:
         "answer": result["answer"],
         "conditions": result["conditions"],
         "citations": result["citations"],
-        "answer_notice": result["reason"],
+        "answer_notice": answer_notice or result.get("reason"),
     }
     return response
 

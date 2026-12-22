@@ -161,6 +161,7 @@ class AgentState(TypedDict):
     comparison_concepts: NotRequired[list[ComparisonConcept]]
     verified: NotRequired[bool]
     verification_reason: NotRequired[str | None]
+    retry_with_gemini: NotRequired[bool]
     citations: NotRequired[list[dict[str, str]]]
     answer: NotRequired[str]
     conditions: NotRequired[list[str]]
@@ -598,6 +599,7 @@ def _make_agent(draft_request: Callable[[str], str | None]):
                         "Mindestens ein Zitat kommt nicht wortgetreu in der "
                         "abgerufenen Belegstelle vor."
                     ),
+                    "retry_with_gemini": True,
                     "citations": [],
                 }
             if (
@@ -707,6 +709,7 @@ def _make_agent(draft_request: Callable[[str], str | None]):
             "needs_human": True,
             "reason": state.get("verification_reason")
             or "Die Beleglage ist unvollständig oder nicht eindeutig.",
+            "retry_with_gemini": state.get("retry_with_gemini", False),
         }
 
     def decide(state: AgentState) -> str:
@@ -742,39 +745,31 @@ def _parse_effective_date(value: str) -> date:
         raise argparse.ArgumentTypeError("Das Datum ist ungültig.") from exc
 
 
-def _is_temporary_provider_failure(provider: str, exc: Exception) -> bool:
-    if isinstance(exc, (TimeoutError, httpx.TimeoutException, httpx.NetworkError)):
-        return True
-    if provider == "groq" and isinstance(exc, GroqAPIError):
-        status = getattr(exc, "status_code", None)
-        return (
-            status is None
-            or status in (408, 429)
-            or (isinstance(status, int) and status >= 500)
-        )
-    if provider == "gemini" and isinstance(exc, APIError):
-        status = getattr(exc, "code", None)
-        return status in (408, 429) or (isinstance(status, int) and status >= 500)
-    return False
+def _make_production_gemini_drafting_adapter() -> Callable[[str], str | None]:
+    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    model = os.environ.get("GEMINI_MODEL", "").strip()
+    if not api_key or not model:
+        raise ProviderUnavailableError("Gemini production provider configuration is required.")
+    return _make_drafting_adapter("gemini", api_key, model, timeout=30)
 
 
 def _make_production_drafting_adapter() -> Callable[[str], str | None]:
     groq_key = os.environ.get("GROQ_API_KEY", "").strip()
-    gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
     groq_model = os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b").strip()
-    gemini_model = os.environ.get("GEMINI_MODEL", "").strip()
-    if not groq_key or not groq_model or not gemini_key or not gemini_model:
-        raise ProviderUnavailableError("Both production provider configurations are required.")
+    if not groq_key or not groq_model:
+        raise ProviderUnavailableError("Groq production provider configuration is required.")
 
     groq_draft = _make_drafting_adapter("groq", groq_key, groq_model, timeout=30)
-    gemini_draft = _make_drafting_adapter("gemini", gemini_key, gemini_model, timeout=30)
+    gemini_draft = _make_production_gemini_drafting_adapter()
 
     def draft(payload: str) -> str | None:
         try:
             return groq_draft(payload)
         except (GroqAPIError, TimeoutError, httpx.TimeoutException, httpx.NetworkError) as exc:
-            if not _is_temporary_provider_failure("groq", exc):
-                raise ProviderUnavailableError("Groq rejected the request.") from exc
+            print(
+                f"Groq drafting failed ({type(exc).__name__}); retrying with Gemini.",
+                file=sys.stderr,
+            )
             try:
                 return gemini_draft(payload)
             except (
@@ -794,6 +789,26 @@ def answer_question(
     question: str, place_id: str | None, effective_date: date
 ) -> dict[str, object]:
     """Run the production Groq/Gemini draft path through the existing verifier."""
+    from dotenv import load_dotenv
+    from pathlib import Path
+
+    _REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
+    load_dotenv(_REPOSITORY_ROOT / ".env", override=False)
+    provider = os.environ.get("LLM_PROVIDER", "gemini").strip().casefold()
+    if provider not in {"gemini", "groq"}:
+        return {
+            "answer": None,
+            "conditions": [],
+            "citations": [],
+            "reason": "Invalid LLM_PROVIDER: must be gemini or groq.",
+            "llm_provider": provider,
+        }
+
+    groq_key = os.environ.get("GROQ_API_KEY", "").strip()
+    groq_model = os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b").strip()
+    gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    gemini_model = os.environ.get("GEMINI_MODEL", "").strip()
+
     initial_state: AgentState = {
         "question": question,
         "place_id": place_id,
@@ -801,9 +816,115 @@ def answer_question(
         "evidence": [],
         "evidence_origins": {},
         "debug_retrieval": False,
-        "llm_provider": "groq",
+        "llm_provider": provider,
     }
-    return _make_agent(_make_production_drafting_adapter()).invoke(initial_state)
+    groq_failed = False
+    gemini_failed = False
+    groq_error: Exception | None = None
+    gemini_error: Exception | None = None
+
+    try:
+        if provider == "groq":
+            if not groq_key or not groq_model:
+                raise ProviderUnavailableError("Groq production provider configuration is required.")
+            result = _make_agent(_make_drafting_adapter("groq", groq_key, groq_model, timeout=30)).invoke(initial_state)
+        else:
+            if not gemini_key or not gemini_model:
+                raise ProviderUnavailableError("Gemini production provider configuration is required.")
+            result = _make_agent(_make_production_gemini_drafting_adapter()).invoke(initial_state)
+    except (DraftOutputError, GroqAPIError, TimeoutError, httpx.TimeoutException, httpx.NetworkError) as exc:
+        groq_failed = True
+        groq_error = exc
+        print(
+            f"Groq drafting failed ({type(exc).__name__}); retrying with Gemini.",
+            file=sys.stderr,
+        )
+        if provider == "groq":
+            try:
+                result = _make_agent(_make_production_gemini_drafting_adapter()).invoke(initial_state)
+            except (
+                DraftOutputError,
+                ProviderUnavailableError,
+                APIError,
+                TimeoutError,
+                httpx.TimeoutException,
+                httpx.NetworkError,
+            ) as gemini_exc:
+                gemini_failed = True
+                gemini_error = gemini_exc
+                print(
+                    f"Gemini retry failed ({type(gemini_exc).__name__}); keeping the abstention.",
+                    file=sys.stderr,
+                )
+                return {
+                    "answer": None,
+                    "conditions": [],
+                    "citations": [],
+                    "reason": f"Neither Gemini nor Groq could generate an answer. "
+                              f"Groq error: {type(groq_error).__name__}, "
+                              f"Gemini error: {type(gemini_error).__name__}",
+                    "llm_provider": provider,
+                }
+        else:
+            # Provider was gemini from the start
+            gemini_failed = True
+            gemini_error = exc
+            return {
+                "answer": None,
+                "conditions": [],
+                "citations": [],
+                "reason": f"Neither Gemini nor Groq could generate an answer. "
+                          f"Groq error: N/A, Gemini error: {type(gemini_error).__name__}",
+                "llm_provider": provider,
+            }
+
+    if result.get("retry_with_gemini") and not gemini_failed:
+        print(
+            "Groq draft citation did not verify; retrying with Gemini.",
+            file=sys.stderr,
+        )
+        if provider == "groq":
+            try:
+                result = _make_agent(_make_production_gemini_drafting_adapter()).invoke(initial_state)
+            except (
+                DraftOutputError,
+                ProviderUnavailableError,
+                APIError,
+                TimeoutError,
+                httpx.TimeoutException,
+                httpx.NetworkError,
+            ) as gemini_exc:
+                gemini_failed = True
+                gemini_error = gemini_exc
+                print(
+                    f"Gemini retry failed ({type(gemini_exc).__name__}); keeping the abstention.",
+                    file=sys.stderr,
+                )
+                return {
+                    "answer": None,
+                    "conditions": [],
+                    "citations": [],
+                    "reason": f"Neither Gemini nor Groq could generate a verified answer. "
+                              f"Groq error: {type(groq_error).__name__}, "
+                              f"Gemini error: {type(gemini_error).__name__}",
+                    "llm_provider": provider,
+                }
+        else:
+            # Already on gemini, just return the result
+            pass
+
+    if groq_failed and gemini_failed:
+        result = {
+            "answer": None,
+            "conditions": [],
+            "citations": [],
+            "reason": f"Neither Gemini nor Groq could generate an answer. "
+                      f"Groq error: {type(groq_error).__name__}, "
+                      f"Gemini error: {type(gemini_error).__name__}",
+            "llm_provider": provider,
+        }
+
+    return result
 
 
 def _arguments(argv: list[str] | None = None) -> argparse.Namespace:
