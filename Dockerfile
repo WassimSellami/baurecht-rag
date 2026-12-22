@@ -17,4 +17,4 @@ RUN python -m pip install --no-cache-dir --upgrade pip \
 USER app
 EXPOSE 8000
 
-CMD ["uvicorn", "search_ui.production:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--proxy-headers"]
+CMD ["uvicorn", "mcp_server.http:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--proxy-headers"]

@@ -346,7 +346,8 @@ def load_passau_statute(
                     valid_from=v_from,
                     valid_to=None,
                     source_published_on=pub_date,
-                    effective_date_verified=pub_date is not None,
+                    # Publication or fetch date is not proof of commencement.
+                    effective_date_verified=False,
                     content_hash=sha256_text(body),
                     source_url=item["url"],
                 )
@@ -376,6 +377,16 @@ def apply_to_db(records: list[VersionRecord], database_url: str) -> Counter:
             )
 
         for r in records:
+            existing = conn.execute(
+                """SELECT provision_id, valid_from, valid_to, source_published_on,
+                          effective_date_verified, content_hash, source_url
+                   FROM provision_versions WHERE version_id = %s""",
+                (r.version_id,),
+            ).fetchone()
+            expected = (r.provision_id, r.valid_from, r.valid_to, r.source_published_on,
+                        r.effective_date_verified, r.content_hash, r.source_url)
+            if existing is not None and tuple(existing) != expected:
+                raise ValueError(f"Existing version differs from source: {r.version_id}; review it before updating.")
             conn.execute(
                 """INSERT INTO provisions (id, law_id, article_number, title)
                    VALUES (%s, %s, %s, %s) ON CONFLICT (id) DO NOTHING""",
@@ -460,6 +471,9 @@ def main() -> None:
     if args.dry_run:
         print("\nDry run complete. PostgreSQL was not modified.")
         return
+
+    if not all_records:
+        raise SystemExit("No source records found; refusing to run an empty update.")
 
     db_url = os.environ.get("DATABASE_URL", DEFAULT_DATABASE_URL)
     counts = apply_to_db(all_records, db_url)

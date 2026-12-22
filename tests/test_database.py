@@ -1,0 +1,88 @@
+"""Integration checks against a disposable database supplied by the caller."""
+
+import os
+import unittest
+from datetime import date
+from pathlib import Path
+from unittest.mock import patch
+
+import psycopg
+
+from ingest.load_all import VersionRecord, apply_to_db
+from mcp_server import server
+
+DB = os.environ.get("BAURECHT_TEST_DATABASE_URL")
+
+
+@unittest.skipUnless(DB, "Set BAURECHT_TEST_DATABASE_URL to an empty disposable database")
+class DatabaseTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.environment = patch.dict(os.environ, {"DATABASE_URL": DB})
+        cls.environment.start()
+        with psycopg.connect(DB) as conn:
+            conn.execute(Path("store/schema.sql").read_text(encoding="utf-8"))
+            conn.execute("INSERT INTO places (id,name,level) VALUES ('de-by','Bayern','state')")
+            conn.execute(
+                "INSERT INTO laws VALUES ('by/baybo','BayBO','Bayerische Bauordnung','state','Bayern','de-by')"
+            )
+            conn.execute(
+                "INSERT INTO provisions (id,law_id,article_number,title) VALUES ('by/baybo/art-57','by/baybo','57','Carport'), ('by/baybo/art-6','by/baybo','6','Abstand')"
+            )
+            conn.execute("""INSERT INTO provision_versions
+                (version_id,provision_id,text,valid_from,valid_to,content_hash,source_url)
+                VALUES ('v1','by/baybo/art-57','Carport nach Art. 6', '2025-01-01','2025-12-31','hash1','https://example.org/1'),
+                       ('v2','by/baybo/art-57','Carport neu nach Art. 6', '2026-01-01',NULL,'hash2','https://example.org/2'),
+                       ('v3','by/baybo/art-6','Abstand gilt', '2025-01-01',NULL,'hash3','https://example.org/3')""")
+            conn.execute(
+                "INSERT INTO graph_edges (source_id,edge_type,target_id,raw_citation,extraction_method) VALUES ('v1','refers_to','by/baybo/art-6','Art. 6','manual')"
+            )
+            conn.execute(
+                "INSERT INTO provision_chunks (chunk_id,version_id,ordinal,parent_provision_id,citation,chunk_type,text) VALUES ('c1','v1',1,'by/baybo/art-57','Art. 57 BayBO','provision','Carport nach Art. 6')"
+            )
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.environment.stop()
+
+    def test_all_tools_with_real_queries(self):
+        self.assertEqual(
+            server.get_norm("BayBO Art. 57", "2025-02-01")["version"]["version_id"], "v1"
+        )
+        self.assertEqual(len(server.list_versions("BayBO Art. 57")["versions"]), 2)
+        self.assertTrue(
+            server.diff_versions("BayBO Art. 57", "2025-01-01", "2026-01-01")["diff"][
+                "word_changes"
+            ]
+        )
+        self.assertEqual(
+            server.resolve_references("BayBO Art. 57", "2025-02-01")["references"][0]["version_id"],
+            "v3",
+        )
+        self.assertTrue(server.applicable_law("Carport", "de-by", "2025-02-01")["results"])
+        check = server.check_citation("A claim", "BayBO Art. 57", "2025-02-01")
+        self.assertTrue(check["valid_on_date"])
+        self.assertTrue(check["changed_after"])
+        self.assertEqual(check["claim_support_assessment"], "not_assessed")
+        self.assertTrue(server.search_law("Carport", "de-by", "2025-02-01")["results"])
+
+    def test_existing_version_conflict_stops_update(self):
+        record = VersionRecord(
+            "by/baybo",
+            "by/baybo/art-57",
+            "57",
+            None,
+            "v1",
+            "changed",
+            date(2025, 1, 1),
+            date(2025, 12, 31),
+            None,
+            False,
+            "different-hash",
+            "https://example.org/1",
+        )
+        with self.assertRaisesRegex(ValueError, "Existing version differs"):
+            apply_to_db([record], DB)
+        self.assertEqual(
+            server.get_norm("BayBO Art. 57", "2025-02-01")["version"]["content_hash"], "hash1"
+        )

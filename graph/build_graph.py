@@ -54,7 +54,7 @@ def resolve_target(
     return None
 
 
-def build_edges(database_url: str, apply: bool) -> None:
+def build_edges(database_url: str, apply: bool, review_unresolved: bool = False) -> None:
     with psycopg.connect(database_url) as conn:
         valid_provisions = {
             row[0] for row in conn.execute("SELECT id FROM provisions").fetchall()
@@ -82,6 +82,8 @@ def build_edges(database_url: str, apply: bool) -> None:
                 )
                 if not target or target not in valid_provisions:
                     out_of_corpus += 1
+                    if review_unresolved:
+                        print(f"Unresolved: {version_id} | {m.group(0).strip()}")
                     continue
                 if target == provision_id:
                     continue  # skip self-citation
@@ -133,10 +135,11 @@ def main() -> None:
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--dry-run", action="store_true")
     mode.add_argument("--apply", action="store_true")
+    parser.add_argument("--review-unresolved", action="store_true", help="Print citations outside the current corpus for review")
     args = parser.parse_args()
 
     db_url = os.environ.get("DATABASE_URL", DEFAULT_DATABASE_URL)
-    build_edges(db_url, apply=args.apply)
+    build_edges(db_url, apply=args.apply, review_unresolved=args.review_unresolved)
 
 
 if __name__ == "__main__":

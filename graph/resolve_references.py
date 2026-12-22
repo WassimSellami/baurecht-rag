@@ -7,7 +7,7 @@ from typing import Literal, TypedDict
 
 import psycopg
 
-from store.queries import _database_url
+from store.queries import database_conninfo
 
 
 class ReferenceResolution(TypedDict):
@@ -31,7 +31,7 @@ def resolve_references(
     if direction not in ("incoming", "outgoing", "both"):
         raise ValueError(f"Unknown reference direction: {direction}")
 
-    database_url = _database_url()
+    database_url = database_conninfo()
     with psycopg.connect(database_url) as connection:
         exists = connection.execute(
             """

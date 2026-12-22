@@ -1,6 +1,6 @@
 # BaurechtRAG
 
-A time-aware Bavarian building-law corpus with a local PostgreSQL retrieval UI.
+A time-aware Bavarian building-law corpus with a read-only MCP interface.
 
 > **Not affiliated with kibaudi.** **Not legal advice.** Search results are not a substitute for a professional legal opinion. This is a developer tool, not an official or complete source of law.
 
@@ -10,9 +10,8 @@ A time-aware Bavarian building-law corpus with a local PostgreSQL retrieval UI.
   Stellplatzsatzung, Werbeanlagensatzung, and Stadtbildsatzung.
 - PostgreSQL stores dated provision versions and graph edges. The graph builder
   extracts `refers_to` and `based_on` edges and derives `supersedes` edges.
-- The runnable retrieval interface is a loopback-only browser UI. The
-  `agent/` package provides a local question-answering CLI, and `mcp_server/`
-  provides a local, read-only stdio MCP tool for passage search.
+- The deployed interface is a read-only HTTP MCP server. The optional
+  `agent/` package provides a separate local question-answering CLI.
 - This is a developer retrieval aid, not legal advice or an official or
   complete source of law.
 
@@ -63,24 +62,19 @@ python -m graph.build_graph --dry-run
 python -m graph.build_graph --apply
 ```
 
-Run the local retrieval search box with `python -m search_ui.server`, then open
-`http://127.0.0.1:8765`. It queries the local database and displays passages with
-their law, version, validity dates and source. The UI binds to loopback only; do
-not expose it on a network. Retrieved law text is rendered locally and is not
-stored in the repository.
-The UI returns five passages by default. An optional exact date and place ID can
-be supplied; a place search includes its parent jurisdictions. The explicit UI
-date takes precedence over a date in the question. Otherwise, full dates in
-`YYYY-MM-DD`, `DD.MM.YYYY`, or written German form (for example, `1. Januar
-2025`) are used as a fallback and removed from the ranked search text. A bare
-year is not interpreted as an arbitrary day: the UI uses today's date, removes
-the year from the search text, and displays a notice. The effective date is
-always shown.
+Inspect stored law coverage with `python -m store.coverage`. The report lists
+validity ranges, sources, date-verification flags and missing publication dates;
+the flags are not a substitute for checking the original sources.
+In particular, older municipal imports marked a date verified when a publication
+date existed; that does not establish the commencement date. Review those records
+against the authoritative enactments before relying on date validity.
 
-The UI reports partial embedding coverage and continues with keyword search for
-unembedded passages. If BGE-M3 is unavailable, it shows a degraded-mode notice
-and returns keyword/graph results. An empty relevant result is reported
-separately from missing corpus coverage.
+After updating local source files, run `python -m ingest.update --dry-run` to
+preview loading, graph references and embeddings. After reviewing the output and
+backing up the database, use `python -m ingest.update --apply`. The steps are
+separate transactions: a failed run may have partially completed and can be
+retried. It does not fetch sources or automatically verify dates. Conflicting
+stored version IDs stop the loader for manual review.
 
 ## Production deployment with Coolify
 
@@ -93,8 +87,7 @@ steps below are complete. Then configure HTTPS for the chosen hostname and
 proxy to `127.0.0.1:8002` (or to container port `8000` when using a
 container-aware proxy). `GET /readyz` is the readiness
 endpoint. It stays unavailable until BGE-M3 is warmed and the restored
-database has the required tables/extensions plus dated versions, passages,
-embeddings, and graph edges. The Compose `pg_isready` check only confirms that
+database has dated versions, passages and embeddings. The Compose `pg_isready` check only confirms that
 PostgreSQL accepts connections; the app's `30m` health-check `start_period` is
 only a startup grace period, not a readiness guarantee.
 
@@ -103,21 +96,10 @@ Set these as Coolify runtime secrets/environment values, not in source control:
 - `DB_PASSWORD`: a strong database password. The app receives the host, port,
   database, user, and password as separate `PG*` settings; URI escaping is not
   required. Existing local `DATABASE_URL` configuration remains supported.
-- `GROQ_API_KEY` and `GEMINI_API_KEY`.
-- `GEMINI_MODEL`, set to a model available to the Google account. `GROQ_MODEL`
-  is optional and defaults to `openai/gpt-oss-120b`.
-- `MCP_BEARER_TOKEN`: leave empty for unauthenticated access, or set a randomly
-  generated token of at least 32 characters to require bearer authentication.
-- `MCP_HTTP_ENABLED`: set to `true` to enable HTTP MCP. The default is `false`;
-  invalid values prevent startup.
-
-The public UI enforces a 16 KiB request-body cap, 2,000-character question
-limit, two concurrent searches, and 12 requests per minute per peer IP. It
-tries Groq first and retries with Gemini if Groq fails or its draft does not
-pass citation verification. Both drafts go through the existing citation and
-effective-date verifier. If provider generation is unavailable, the response
-shows the retrieved passages; if retrieval has no evidence, it does not ask a
-model to answer without evidence. Provider keys are used only by the server.
+The public MCP service has no authentication. Anyone who can reach it can call
+its read-only tools. It limits POST requests to 120 per minute across the service,
+caps request bodies at 64 KiB, and bounds search and tool inputs. It does not
+call a language model; clients generate their own answers.
 
 The persistent volumes are `baurechtrag-prod-pgdata` (database) and
 `baurechtrag-prod-bge-cache` (BGE-M3/Hugging Face model cache). The production
@@ -159,8 +141,8 @@ check, not evidence that the dump has been restored):
    docker compose -f compose.prod.yml up -d app
    ```
 
-   The app loads and warms BGE-M3, then `/readyz` checks the schema/extensions
-   and that versions, passages, embeddings, and graph edges are present. Keep
+   The app loads and warms BGE-M3, then `/readyz` checks that versions, passages
+   and embeddings are present. Keep
    the Coolify domain unset. After `/readyz` returns `200` and the public-passage
    review below is complete, enable MCP if needed and verify the intended client
    before configuring the public domain. If Coolify starts both services together,
@@ -173,16 +155,11 @@ password must not be reused for production. The root `.dockerignore` excludes
 `.env` files, common database dump/archive formats, `data/`, `.git`, and Python
 virtual environments from the `COPY . .` build context.
 
-With `MCP_HTTP_ENABLED=false`, `/mcp` is not mounted. When enabled, the same
-app process exposes only the read-only
-`search_law(question, place_id, as_of, limit=5)` tool using Streamable HTTP at
-`/mcp/`. With an empty `MCP_BEARER_TOKEN`, anyone who can reach the endpoint
-can use it. If a token is configured, MCP requests must include
-`Authorization: Bearer <MCP_BEARER_TOKEN>`. MCP uses the existing
-retrieval function and in-process BGE-M3 instance, returns passages/citations,
-and does not invoke either LLM provider. Confirm that the intended MCP client
-supports Streamable HTTP. Compatibility is not claimed for every chat application. The local
-`stdio` MCP command remains unchanged.
+The app exposes read-only tools over Streamable HTTP at `/mcp/`, including
+search, provision lookup, version history and diffs, direct reference resolution,
+applicable-law lookup, and date-validity checking. `check_citation` does not
+assess whether a claim is supported by a provision. Compatibility is not claimed
+for every chat application. The local `stdio` MCP command remains available.
 
 Before launch, also review whether the source passages and full parent
 provisions are permitted to be displayed publicly. Neither the database restore
@@ -227,8 +204,8 @@ Retrieval/search ranking is unchanged.
 
 ## Local read-only MCP server
 
-The optional MCP server exposes only `search_law(question, place_id, as_of,
-limit=5)`. It calls the existing hybrid retrieval function directly, uses the
+The MCP server exposes `search_law(question, place_id, as_of, limit=5)` and
+the additional read-only tools described above. Search calls the existing hybrid retrieval function directly, uses the
 explicit `as_of` date independently of dates in the question, and requires the
 local PostgreSQL database to be available. It uses the repository-root `.env`
 for the existing `DATABASE_URL` configuration when present, without replacing
