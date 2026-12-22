@@ -85,12 +85,13 @@ separately from missing corpus coverage.
 ## Production deployment with Coolify
 
 `compose.prod.yml` builds the production app from `Dockerfile` and runs it
-alongside PostgreSQL 16 with pgvector. The app binds internally on port `8000`;
-do not publish that port or the database port to the VM host. Do not configure
-the public Coolify domain until the first-boot steps below are complete. Then
-configure the HTTPS proxy for the app service's port `8000`, initially using
-the placeholder hostname `baurecht.example.invalid`; replace it only after
-choosing a hostname and configuring DNS. `GET /readyz` is the readiness
+alongside PostgreSQL 16 with pgvector. The app listens on port `8000` in its
+container and binds only to VM loopback port `8002` for a host-level reverse
+proxy such as Caddy; do not bind the app to a public interface or publish the
+database port. Do not configure the public proxy route until the first-boot
+steps below are complete. Then configure HTTPS for the chosen hostname and
+proxy to `127.0.0.1:8002` (or to container port `8000` when using a
+container-aware proxy). `GET /readyz` is the readiness
 endpoint. It stays unavailable until BGE-M3 is warmed and the restored
 database has the required tables/extensions plus dated versions, passages,
 embeddings, and graph edges. The Compose `pg_isready` check only confirms that

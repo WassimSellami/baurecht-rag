@@ -40,6 +40,8 @@ services:
       USE_TF: "0"
     expose:
       - "8000"
+    ports:
+      - "127.0.0.1:8002:8000"
     volumes:
       - bge-cache:/model-cache
     healthcheck:
