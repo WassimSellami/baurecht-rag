@@ -60,3 +60,15 @@ def test_no_expansion_for_permit_expiration():
 def test_wrong_law_marker_cannot_resolve_to_an_article():
     with pytest.raises(ValueError, match="marker"):
         queries._search_exact_citation("§ 57 BayBO", queries.date(2026, 4, 2), None, None, 5)
+
+
+def test_compare_rejects_mismatched_cases_and_counts_errors():
+    from evals.compare_runs import compare
+
+    row = {"id": "test", "args": {}, "target": "p", "seconds": 1, "rank": 2}
+    base = {"dataset": "draft", "rows": [row]}
+    new = {"dataset": "draft", "rows": [{**row, "rank": None, "error": "timeout"}]}
+    assert compare(base, new)[0]["regression"]
+    new["rows"][0]["args"] = {"limit": 1}
+    with pytest.raises(ValueError):
+        compare(base, new)

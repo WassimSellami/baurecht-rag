@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 import json
+import os
 import subprocess
 import sys
 from datetime import UTC, datetime
@@ -61,7 +62,26 @@ async def check(url=None, run=False):
         streamablehttp_client(url)
         if url
         else stdio_client(
-            StdioServerParameters(command=sys.executable, args=["-m", "mcp_server.server"])
+            StdioServerParameters(
+                command=sys.executable,
+                args=["-m", "mcp_server.server"],
+                env={
+                    key: os.environ[key]
+                    for key in (
+                        "DATABASE_URL",
+                        "PGHOST",
+                        "PGPORT",
+                        "PGUSER",
+                        "PGPASSWORD",
+                        "PGDATABASE",
+                        "PGOPTIONS",
+                        "HF_HOME",
+                        "HF_HUB_OFFLINE",
+                        "OMP_NUM_THREADS",
+                    )
+                    if key in os.environ
+                },
+            )
         )
     )
     async with transport as streams, ClientSession(*streams[:2]) as session:
