@@ -1,4 +1,6 @@
 .git
+.codex*
+.mcp.json
 .venv
 venv
 __pycache__
