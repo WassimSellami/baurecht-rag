@@ -10,6 +10,7 @@ import psycopg
 
 from ingest.load_all import VersionRecord, apply_to_db
 from mcp_server import server
+from store.embed_provisions import embed_missing
 
 DB = os.environ.get("BAURECHT_TEST_DATABASE_URL")
 
@@ -104,3 +105,25 @@ class DatabaseTests(unittest.TestCase):
         self.assertEqual(
             server.get_norm("BayBO Art. 57", "2025-02-01")["version"]["content_hash"], "hash1"
         )
+
+    def test_z_rebuild_removes_obsolete_chunks_atomically(self):
+        with psycopg.connect(DB) as conn:
+            conn.execute(
+                "INSERT INTO passage_embeddings VALUES ('c1','old-model',%s::vector,now())",
+                ("[" + ",".join(["0"] * 1024) + "]",),
+            )
+        with (
+            patch("store.embed_provisions.encode_texts", side_effect=[[[0.0] * 1024], RuntimeError("failure")]),
+            self.assertRaisesRegex(RuntimeError, "failure"),
+        ):
+            embed_missing(DB, True, 1)
+        with psycopg.connect(DB) as conn:
+            self.assertEqual(conn.execute("SELECT count(*) FROM provision_chunks WHERE chunk_id='c1'").fetchone()[0], 1)
+            self.assertEqual(conn.execute("SELECT count(*) FROM passage_embeddings WHERE passage_id='c1'").fetchone()[0], 1)
+            self.assertEqual(conn.execute("SELECT count(*) FROM passage_embeddings WHERE model_id='BAAI/bge-m3'").fetchone()[0], 0)
+        with patch("store.embed_provisions.encode_texts", side_effect=lambda texts, batch_size: [[0.0] * 1024 for _ in texts]):
+            embed_missing(DB, True, 2)
+        with psycopg.connect(DB) as conn:
+            self.assertEqual(conn.execute("SELECT count(*) FROM provision_chunks WHERE chunk_id='c1'").fetchone()[0], 0)
+            self.assertEqual(conn.execute("SELECT count(*) FROM passage_embeddings WHERE passage_id='c1'").fetchone()[0], 0)
+            self.assertEqual(conn.execute("SELECT count(*) FROM provision_chunks").fetchone()[0], conn.execute("SELECT count(*) FROM passage_embeddings").fetchone()[0])
