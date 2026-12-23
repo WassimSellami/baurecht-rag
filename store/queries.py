@@ -9,6 +9,7 @@ from collections import Counter
 from datetime import date
 from difflib import SequenceMatcher
 from math import log
+from time import perf_counter
 from typing import Literal, NotRequired, TypedDict
 
 import psycopg
@@ -905,6 +906,16 @@ _RELEVANCE_STOPWORDS = {
 }
 
 
+def _permit_phrase(query: str) -> str:
+    """Include the statutory term for projects exempt from permit procedures."""
+    words = set(_tokens(query))
+    if words & {"genehmigungsfrei", "genehmigungspflichtig"} or (
+        "baugenehmigung" in words and words & {"brauch", "benötig", "erforderlich", "nötig", "muss"}
+    ):
+        return "verfahrensfreie bauvorhaben"
+    return ""
+
+
 def _relevance_terms(query: str) -> set[str]:
     return {
         token
@@ -960,10 +971,12 @@ def _rerank_candidates(
     comparison_queries: tuple[str, str] | None = None,
     as_of: date | None = None,
     event_period: tuple[date, date] | None = None,
+    trace: dict | None = None,
 ) -> list[SearchResult]:
     if not candidates:
         return []
     terms = _relevance_terms(query)
+    phrase = _permit_phrase(query)
     query_citations = _citation_mentions(query)
     temporal_applicability = bool(
         as_of and _is_temporal_applicability_query(query, as_of, event_period)
@@ -1013,10 +1026,24 @@ def _rerank_candidates(
         if transition_relevant:
             relevance_score += 0.6
             transition_chunks.add(candidate["chunk_id"])
+        # A mention in a condition (including negation) is not a subject heading.
+        phrase_match = bool(phrase and re.match(
+            rf"^(?:Art\.|§)\s*\d+[a-z]?\s+{re.escape(phrase)}\b",
+            candidate["text"], re.IGNORECASE,
+        ))
+        if phrase_match:
+            relevance_score += 0.55
         relevant = (
-            lexical_relevant or dense_similarity >= 0.68 or transition_relevant
+            phrase_match or lexical_relevant or dense_similarity >= 0.68 or transition_relevant
         )
         reranked.append((relevance_score, candidate, relevant))
+        if trace is not None:
+            trace.setdefault("rerank", {})[candidate["chunk_id"]] = {
+                "score": relevance_score, "matched": sorted(terms & passage_terms),
+                "coverage": coverage, "dense": dense_similarity, "bm25": normalized_bm25,
+                "phrase_match": phrase_match,
+                "decision": "below threshold" if not relevant else "outside limit",
+            }
 
     ordered = sorted(
         (item for item in reranked if item[2]),
@@ -1131,6 +1158,8 @@ def _rerank_candidates(
         }
         clean["rank"] = score
         output.append(SearchResult(**clean))
+        if trace is not None:
+            trace["rerank"][candidate["chunk_id"]]["decision"] = "selected"
     return output
 
 
@@ -1141,8 +1170,14 @@ def search_law_hybrid_detailed(
     level: str | None = None,
     limit: int = 5,
     event_period: tuple[date, date] | None = None,
+    trace: dict | None = None,
 ) -> HybridSearchDetails:
     """Fuse keyword and BGE-M3 passage rankings, expand, and relevance-rerank."""
+    started = perf_counter()
+    if trace is not None:
+        trace.clear()
+        trace.update(original=query, normalized=query.strip(), place=place, level=level,
+                     terms=sorted(_relevance_terms(query)), citations=sorted(_citation_mentions(query)))
     query = query.strip()
     if not query:
         raise ValueError("Search query must not be empty")
@@ -1153,6 +1188,11 @@ def search_law_hybrid_detailed(
     eligible, embedded = _passage_coverage(effective_date, place, level)
 
     exact = _search_exact_citation(query, effective_date, place, level, limit)
+    if trace is not None:
+        trace.update(as_of=effective_date.isoformat(), eligible=eligible, embedded=embedded,
+                     lookup_seconds=perf_counter() - started,
+                     intent="citation" if exact is not None else "search",
+                     final=[r["chunk_id"] for r in exact or []])
     if exact is not None:
         status: Literal[
             "available", "partial", "degraded", "missing_corpus", "citation_lookup"
@@ -1186,13 +1226,16 @@ def search_law_hybrid_detailed(
     side_fusion_scores: list[Counter[str]] = []
     dense_error: Exception | None = None
     for query_index, retrieval_query in enumerate(retrieval_queries):
+        before = perf_counter()
+        lexical_query = (retrieval_query + " " + _permit_phrase(retrieval_query)).strip()
         lexical_results = search_law(
-            retrieval_query,
+            lexical_query,
             effective_date,
             place=place,
             level=level,
             limit=candidate_limit,
         )
+        after_lexical = perf_counter()
         dense_results: list[SearchResult] = []
         if embedded:
             try:
@@ -1213,6 +1256,13 @@ def search_law_hybrid_detailed(
                     exc_info=True,
                 )
 
+        if trace is not None:
+            trace.setdefault("queries", []).append({
+                "query": retrieval_query, "lexical_query": lexical_query, "limit": candidate_limit,
+                "bm25_seconds": after_lexical - before, "dense_seconds": perf_counter() - after_lexical,
+                "bm25": [(r["chunk_id"], r["rank"]) for r in lexical_results],
+                "dense": [(r["chunk_id"], r["rank"]) for r in dense_results],
+            })
         query_fusion_scores: Counter[str] = Counter()
         for results in (lexical_results, dense_results):
             for rank, result in enumerate(results, start=1):
@@ -1247,6 +1297,7 @@ def search_law_hybrid_detailed(
         if temporal_applicability
         else max(limit * 5, 25)
     )
+    before_graph = perf_counter()
     expanded = _expand_graph_candidates(
         list(expansion_seeds.values()),
         effective_date,
@@ -1284,6 +1335,11 @@ def search_law_hybrid_detailed(
         result["_dense_similarity"] = dense_similarities.get(chunk_id, 0.0)
         result["_fusion_score"] = fusion_scores.get(chunk_id, 0.0)
 
+    before_rerank = perf_counter()
+    if trace is not None:
+        trace.update(fused=[(r["chunk_id"], fusion_scores[r["chunk_id"]]) for r in direct],
+                     seeds=list(expansion_seeds), graph=[r["chunk_id"] for r in expanded],
+                     temporal=temporal_applicability, graph_seconds=before_rerank - before_graph)
     results = _rerank_candidates(
         query,
         list(candidates.values()),
@@ -1291,7 +1347,11 @@ def search_law_hybrid_detailed(
         comparison_queries=comparison_queries,
         as_of=effective_date,
         event_period=event_period,
+        trace=trace,
     )
+    if trace is not None:
+        trace.update(final=[r["chunk_id"] for r in results], rerank_seconds=perf_counter()-before_rerank,
+                     total_seconds=perf_counter()-started)
     if dense_error is not None or embedded == 0:
         dense_status: Literal[
             "available", "partial", "degraded", "missing_corpus", "citation_lookup"
