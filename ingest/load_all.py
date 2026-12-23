@@ -129,15 +129,17 @@ def parse_german_or_iso_date(raw: str | None) -> date | None:
     return None
 
 
-def extract_html_body(html_path: Path) -> str:
-    html = html_path.read_text(encoding="utf-8", errors="replace")
-    soup = BeautifulSoup(html, "html.parser")
+def extract_html_body(html_path: Path, required_selector: str | None = None) -> str:
+    # Parse bytes so declared source encodings are honored instead of replacing umlauts.
+    soup = BeautifulSoup(html_path.read_bytes(), "html.parser")
     container = None
-    for sel in HTML_BODY_SELECTORS:
+    for sel in (required_selector,) if required_selector else HTML_BODY_SELECTORS:
         container = soup.select_one(sel)
         if container is not None:
             break
     if container is None:
+        if required_selector:
+            return ""
         container = soup.body or soup
     for tag in container.select(
         "script, style, nav, header, footer, noscript, input, form"
@@ -182,7 +184,7 @@ def load_baunvo() -> list[VersionRecord]:
         html_path = resolve_local_path(item["raw_file"])
         if not html_path.is_file():
             continue
-        text = extract_html_body(html_path)
+        text = extract_html_body(html_path, required_selector="div.jnhtml")
         if not text:
             continue
         provision_id = f"de/baunvo/sec-{sec_num}"
@@ -530,6 +532,12 @@ def main() -> None:
     print(
         f"  - de/baunvo (HTML, from {BAUNVO_VALID_FROM}):          {len(baunvo)} versions"
     )
+    baunvo_meta = META_DIR / "bau_nvo_articles_metadata.json"
+    if baunvo_meta.is_file():
+        expected = {str(item["suffix"]).strip() for item in read_json(baunvo_meta).get("articles", [])}
+        missing = sorted(expected - {record.article_number for record in baunvo})
+        if missing:
+            print(f"  - BauNVO pages without an extractable body: {', '.join(missing)}")
     print(f"  - by/baybo (snapshots PDF):                {len(baybo_snaps)} versions")
     print(
         f"  - by/baybo (current HTML, source dates):  {len(baybo_curr)} versions"
