@@ -51,7 +51,7 @@ def _parse_effective_date(value: str) -> date:
         raise ValueError("as_of must be a valid calendar date.") from exc
 
 
-def _serialize_result(result: SearchResult) -> dict[str, str | None]:
+def _serialize_result(result: SearchResult) -> dict[str, str | bool | None]:
     return {
         "passage_id": result["chunk_id"],
         "provision_id": result["provision_id"],
@@ -60,6 +60,7 @@ def _serialize_result(result: SearchResult) -> dict[str, str | None]:
         "version_id": result["version_id"],
         "source_url": result["source_url"],
         "valid_from": result["valid_from"].isoformat(),
+        "effective_date_verified": result["effective_date_verified"],
         "valid_to": result["valid_to"].isoformat() if result["valid_to"] else None,
     }
 
@@ -147,10 +148,16 @@ def search_law(
             }
         }
 
+    notice = details["notice"]
+    if any(not result["effective_date_verified"] for result in results):
+        notice = ((notice or "") + " Some commencement dates are unverified. "
+                  "Do not infer applicability from these stored dates.").strip()
     response = {
+        "as_of": effective_date.isoformat(),
+        "place_id": _normalize_place_id(place_id),
         "results": [_serialize_result(result) for result in results],
         "retrieval_status": details["dense_status"],
-        "notice": details["notice"],
+        "notice": notice,
     }
     print("search_law response ready", file=sys.stderr, flush=True)
     return response
@@ -225,7 +232,7 @@ def applicable_law(topic: str, place_id: str, as_of: str, limit: int = 10) -> di
 
 @mcp.tool()
 def check_citation(claim: str, citation: str, as_of: str) -> dict[str, object]:
-    """Check a provision's date validity and later versions; claim support is NOT assessed."""
+    """Check stored date coverage. Unverified commencement gives null validity. Claim support is not assessed."""
     if not claim.strip() or len(claim) > 2000:
         raise ValueError("claim must be nonempty and at most 2000 characters.")
     return queries.check_citation(

@@ -82,14 +82,18 @@ _CITATION_ONLY_RE = re.compile(
     rf")\s*[.!?]?\s*$",
     re.IGNORECASE,
 )
-_VERSION_COLUMNS = """
+# Legacy Passau imports flagged publication-based estimates as verified.
+_DATE_VERIFIED = """(pv.effective_date_verified AND NOT (
+    starts_with(pv.provision_id, 'by-passau/') AND pv.valid_from IS NOT DISTINCT FROM pv.source_published_on
+)) AS effective_date_verified"""
+_VERSION_COLUMNS = f"""
     version_id,
     provision_id,
     text,
     valid_from,
     valid_to,
     source_published_on,
-    effective_date_verified,
+    {_DATE_VERIFIED},
     content_hash,
     source_url
 """
@@ -135,6 +139,7 @@ class SearchResult(TypedDict):
     parent_text: str
     valid_from: date
     valid_to: date | None
+    effective_date_verified: bool
     source_url: str
     rank: float
     originating_hit: str | None
@@ -162,6 +167,7 @@ class ApplicableLawResult(TypedDict):
     text: str
     valid_from: date
     valid_to: date | None
+    effective_date_verified: bool
     source_url: str
     rank: float
     enabling_references: list[dict[str, str | None]]
@@ -178,7 +184,7 @@ class ProvisionMetadata(TypedDict):
 class CitationCheckResult(TypedDict):
     provision_id: str
     as_of: date
-    valid_on_date: bool
+    valid_on_date: bool | None
     version: VersionRecord | None
     changed_after: bool
     later_versions: list[VersionRecord]
@@ -229,7 +235,7 @@ def _get_version(
     row = connection.execute(
         f"""
         SELECT {_VERSION_COLUMNS}
-        FROM provision_versions
+        FROM provision_versions AS pv
         WHERE provision_id = %s
           AND valid_from <= %s
           AND (valid_to IS NULL OR valid_to >= %s)
@@ -258,7 +264,7 @@ def list_versions(provision_id: str) -> list[VersionRecord]:
         rows = connection.execute(
             f"""
             SELECT {_VERSION_COLUMNS}
-            FROM provision_versions
+            FROM provision_versions AS pv
             WHERE provision_id = %s
             ORDER BY valid_from, version_id
             """,
@@ -482,6 +488,7 @@ def search_law(
             pv.text AS parent_text,
             pv.valid_from,
             pv.valid_to,
+            {_DATE_VERIFIED},
             pv.source_url
         FROM provision_chunks AS c
         JOIN provision_versions AS pv ON pv.version_id = c.version_id
@@ -614,6 +621,7 @@ def search_law_dense(
             pv.text AS parent_text,
             pv.valid_from,
             pv.valid_to,
+            {_DATE_VERIFIED},
             pv.source_url,
             1 - (embedding.embedding <=> %s::vector) AS rank
         FROM passage_embeddings AS embedding
@@ -707,6 +715,7 @@ def _search_exact_citation(
             pv.text AS parent_text,
             pv.valid_from,
             pv.valid_to,
+            {_DATE_VERIFIED},
             pv.source_url
         FROM provision_chunks AS c
         JOIN provision_versions AS pv ON pv.version_id = c.version_id
@@ -868,6 +877,7 @@ def _expand_graph_candidates(
                 pv.text AS parent_text,
                 pv.valid_from,
                 pv.valid_to,
+                {_DATE_VERIFIED},
                 pv.source_url,
                 linked.originating_hit,
                 linked.edge_type
@@ -1412,7 +1422,7 @@ def applicable_law(
     if limit < 1:
         raise ValueError("Limit must be positive")
     effective_date = _as_date(as_of)
-    sql = """
+    sql = f"""
         WITH RECURSIVE place_scope(id) AS (
             SELECT id FROM places WHERE id = %s
             UNION ALL
@@ -1433,6 +1443,7 @@ def applicable_law(
             pv.text,
             pv.valid_from,
             pv.valid_to,
+            {_DATE_VERIFIED},
             pv.source_url,
             ts_rank_cd(
                 to_tsvector('simple', pv.text),
@@ -1547,7 +1558,7 @@ def check_citation(
         rows = connection.execute(
             f"""
             SELECT {_VERSION_COLUMNS}
-            FROM provision_versions
+            FROM provision_versions AS pv
             WHERE provision_id = %s
               AND valid_from > %s
             ORDER BY valid_from, version_id
@@ -1558,7 +1569,7 @@ def check_citation(
     return {
         "provision_id": provision_id,
         "as_of": effective_date,
-        "valid_on_date": version is not None,
+        "valid_on_date": None if version and not version["effective_date_verified"] else version is not None,
         "version": version,
         "changed_after": version is not None and bool(later_versions),
         "later_versions": later_versions,

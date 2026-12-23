@@ -30,10 +30,10 @@ class DatabaseTests(unittest.TestCase):
                 "INSERT INTO provisions (id,law_id,article_number,title) VALUES ('by/baybo/art-57','by/baybo','57','Carport'), ('by/baybo/art-6','by/baybo','6','Abstand')"
             )
             conn.execute("""INSERT INTO provision_versions
-                (version_id,provision_id,text,valid_from,valid_to,content_hash,source_url)
-                VALUES ('v1','by/baybo/art-57','Carport nach Art. 6', '2025-01-01','2025-12-31','hash1','https://example.org/1'),
-                       ('v2','by/baybo/art-57','Carport neu nach Art. 6', '2026-01-01',NULL,'hash2','https://example.org/2'),
-                       ('v3','by/baybo/art-6','Abstand gilt', '2025-01-01',NULL,'hash3','https://example.org/3')""")
+                (version_id,provision_id,text,valid_from,valid_to,content_hash,source_url,effective_date_verified)
+                VALUES ('v1','by/baybo/art-57','Carport nach Art. 6', '2025-01-01','2025-12-31','hash1','https://example.org/1',false),
+                       ('v2','by/baybo/art-57','Carport neu nach Art. 6', '2026-01-01',NULL,'hash2','https://example.org/2',true),
+                       ('v3','by/baybo/art-6','Abstand gilt', '2025-01-01',NULL,'hash3','https://example.org/3',true)""")
             conn.execute(
                 "INSERT INTO graph_edges (source_id,edge_type,target_id,raw_citation,extraction_method) VALUES ('v1','refers_to','by/baybo/art-6','Art. 6','manual')"
             )
@@ -61,10 +61,17 @@ class DatabaseTests(unittest.TestCase):
         )
         self.assertTrue(server.applicable_law("Carport", "de-by", "2025-02-01")["results"])
         check = server.check_citation("A claim", "BayBO Art. 57", "2025-02-01")
-        self.assertTrue(check["valid_on_date"])
+        self.assertIsNone(check["valid_on_date"])
         self.assertTrue(check["changed_after"])
         self.assertEqual(check["claim_support_assessment"], "not_assessed")
-        self.assertTrue(server.search_law("Carport", "de-by", "2025-02-01")["results"])
+        result = server.search_law("Carport", "de-by", "2025-02-01")
+        self.assertFalse(result["results"][0]["effective_date_verified"])
+        self.assertIn("unverified", result["notice"])
+
+    def test_verified_boundary_after_uncertain_version(self):
+        for day, expected in (("2024-12-31", False), ("2025-12-31", None), ("2026-01-01", True)):
+            result = server.check_citation("claim", "Art. 57 BayBO", day)
+            self.assertIs(result["valid_on_date"], expected)
 
     def test_existing_version_conflict_stops_update(self):
         record = VersionRecord(
