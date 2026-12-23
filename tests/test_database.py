@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 import psycopg
 
+from graph.build_graph import build_edges
 from ingest.load_all import VersionRecord, apply_to_db
 from mcp_server import server
 from store.embed_provisions import embed_missing
@@ -71,6 +72,15 @@ class DatabaseTests(unittest.TestCase):
             server.resolve_references("BayBO Art. 57", "2025-02-01")["references"][0]["version_id"],
             "v3",
         )
+        outgoing = server.resolve_references("BayBO Art. 57", "2025-02-01", "outgoing")["references"][0]
+        self.assertFalse(outgoing["source_effective_date_verified"])
+        self.assertTrue(outgoing["target_effective_date_verified"])
+        self.assertFalse(outgoing["edge_verified"])
+        self.assertEqual(outgoing["extraction_method"], "manual")
+        incoming = server.resolve_references("BayBO Art. 6", "2025-02-01", "incoming")["references"][0]
+        self.assertFalse(incoming["source_effective_date_verified"])
+        self.assertTrue(incoming["target_effective_date_verified"])
+        self.assertEqual(incoming["target_url"], "https://example.org/3")
         self.assertTrue(server.applicable_law("Carport", "de-by", "2025-02-01")["results"])
         check = server.check_citation("A claim", "BayBO Art. 57", "2025-02-01")
         self.assertIsNone(check["valid_on_date"])
@@ -105,6 +115,32 @@ class DatabaseTests(unittest.TestCase):
         self.assertEqual(
             server.get_norm("BayBO Art. 57", "2025-02-01")["version"]["content_hash"], "hash1"
         )
+
+    def test_only_verified_authorization_edges_are_exposed(self):
+        with psycopg.connect(DB) as conn:
+            conn.execute("INSERT INTO places (id,name,level,parent_id) VALUES ('de-by-test','Test','municipal','de-by')")
+            conn.execute("INSERT INTO laws VALUES ('by-test/statute','TestS','Test statute','municipal','Test','de-by-test')")
+            conn.execute("INSERT INTO provisions (id,law_id,article_number) VALUES ('by-test/statute/sec-1','by-test/statute','1')")
+            conn.execute("""INSERT INTO provision_versions
+                (version_id,provision_id,text,valid_from,content_hash,source_url,effective_date_verified)
+                VALUES ('municipal-v1','by-test/statute/sec-1','Parkraum nach Art. 6 BayBO','2025-01-01','hash4','https://example.org/4',false)""")
+            conn.execute("""INSERT INTO graph_edges (source_id,edge_type,target_id,raw_citation,extraction_method)
+                VALUES ('by-test/statute','based_on','by/baybo/art-6','Art. 6 BayBO','manual')""")
+            conn.execute("""INSERT INTO provision_chunks (chunk_id,version_id,ordinal,parent_provision_id,citation,chunk_type,text)
+                VALUES ('state-chunk','v3',1,'by/baybo/art-6','Art. 6 BayBO','provision','Abstand gilt')""")
+        seed = {"version_id": "municipal-v1", "provision_id": "by-test/statute/sec-1",
+                "law_id": "by-test/statute", "citation": "§ 1 TestS"}
+        self.assertEqual(server.queries._expand_graph_candidates([seed], date(2025, 2, 1), 'de-by-test', None, 10), [])
+        result = server.applicable_law('Parkraum', 'de-by-test', '2025-02-01')['results']
+        self.assertEqual(result[0]['enabling_references'], [])
+        with psycopg.connect(DB) as conn:
+            conn.execute("UPDATE graph_edges SET verified=true WHERE source_id='by-test/statute' AND edge_type='based_on'")
+        self.assertTrue(server.queries._expand_graph_candidates([seed], date(2025, 2, 1), 'de-by-test', None, 10))
+        build_edges(DB, True)
+        with psycopg.connect(DB) as conn:
+            self.assertEqual(conn.execute("SELECT count(*) FROM graph_edges WHERE edge_type='based_on' AND extraction_method='regex'").fetchone()[0], 0)
+        result = server.applicable_law('Parkraum', 'de-by-test', '2025-02-01')['results']
+        self.assertEqual(result[0]['enabling_references'][0]['target_id'], 'by/baybo/art-6')
 
     def test_z_rebuild_removes_obsolete_chunks_atomically(self):
         with psycopg.connect(DB) as conn:

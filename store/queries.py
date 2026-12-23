@@ -850,7 +850,8 @@ def _expand_graph_candidates(
                 FROM hits AS hit
                 JOIN graph_edges AS edge
                   ON edge.source_id IN (hit.version_id, hit.provision_id, hit.law_id)
-                WHERE edge.edge_type IN ('refers_to', 'based_on')
+                WHERE edge.edge_type = 'refers_to'
+                   OR (edge.edge_type = 'based_on' AND edge.verified IS TRUE)
 
                 UNION ALL
 
@@ -864,6 +865,7 @@ def _expand_graph_candidates(
                 FROM hits AS hit
                 JOIN graph_edges AS edge
                   ON edge.edge_type = 'based_on'
+                 AND edge.verified IS TRUE
                  AND edge.target_id = hit.provision_id
 
                 {incoming_links}
@@ -1494,6 +1496,7 @@ def applicable_law(
                 FROM graph_edges AS enabling
                 WHERE enabling.source_id = l.id
                   AND enabling.edge_type = 'based_on'
+                  AND enabling.verified IS TRUE
             ), '[]'::json) AS enabling_references
         FROM provision_versions AS pv
         JOIN provisions AS p ON p.id = pv.provision_id

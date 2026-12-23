@@ -93,10 +93,6 @@ def build_edges(database_url: str, apply: bool, review_unresolved: bool = False)
                 raw = m.group(0).strip()
                 edges.add((version_id, "refers_to", target, raw, "regex"))
 
-                # Municipal citations to state law are enabling/basis relationships.
-                if law_id.startswith("by-passau/") and target.startswith("by/"):
-                    edges.add((law_id, "based_on", target, raw, "regex"))
-
         # Derive supersedes edges from chronological valid_from order
         for _pid, vids in by_provision.items():
             for prev_vid, next_vid in zip(vids, vids[1:]):
