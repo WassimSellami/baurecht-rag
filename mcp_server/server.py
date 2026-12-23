@@ -124,6 +124,8 @@ def search_law(
         }
     except ValueError as exc:
         message = str(exc)
+        if message.startswith("Citation marker"):
+            return {"error": {"code": "invalid_input", "message": message}}
         if message.startswith(("Unknown place:", "Unknown law level:")):
             return {
                 "error": {
@@ -171,13 +173,13 @@ def _provision_id(value: str) -> str:
     match = queries._CITATION_ONLY_RE.fullmatch(value)
     if not match:
         return value
-    law = (match.group("law_before") or match.group("law_after")).casefold()
+    law_id = queries.citation_law_id(match)
     kind = match.group("kind_before") or match.group("kind_after")
     number = match.group("number_before") or match.group("number_after")
     details = match.group("details_before") or match.group("details_after") or ""
     if details.strip():
         raise ValueError("Supply a provision without paragraph or item qualifiers.")
-    return f"{queries._CITATION_LAW_IDS[law]}/{'art' if kind.lower() == 'art.' else 'sec'}-{number.lower()}"
+    return f"{law_id}/{'art' if kind.lower() == 'art.' else 'sec'}-{number.lower()}"
 
 
 @mcp.tool()

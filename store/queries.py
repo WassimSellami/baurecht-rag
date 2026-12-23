@@ -655,6 +655,15 @@ def search_law_dense(
     ]
 
 
+def citation_law_id(match: re.Match[str]) -> str:
+    law_name = (match.group("law_before") or match.group("law_after")).casefold()
+    kind = match.group("kind_before") or match.group("kind_after")
+    law_id = _CITATION_LAW_IDS[law_name]
+    if (kind.casefold() == "art.") != (law_id == "by/baybo"):
+        raise ValueError("Citation marker does not match the law.")
+    return law_id
+
+
 def _search_exact_citation(
     query: str,
     as_of: date,
@@ -666,11 +675,9 @@ def _search_exact_citation(
     if match is None:
         return None
 
-    law_name = (match.group("law_before") or match.group("law_after")).casefold()
-    kind = match.group("kind_before") or match.group("kind_after")
+    law_id = citation_law_id(match)
     number = match.group("number_before") or match.group("number_after")
     details = match.group("details_before") or match.group("details_after") or ""
-    law_id = _CITATION_LAW_IDS[law_name]
 
     cte, cte_params = _place_scope_sql(place)
     conditions = [
@@ -689,13 +696,13 @@ def _search_exact_citation(
     paragraph = re.search(r"Abs\.\s*(\d+[a-z]?)", details, re.IGNORECASE)
     item = re.search(r"(?:Nr\.|Ziffer)\s*(\d+[a-z]?)", details, re.IGNORECASE)
     if paragraph:
-        conditions.append("c.chunk_label LIKE %s")
-        params.append(f"%Abs. {paragraph.group(1).casefold()}%")
+        conditions.append("starts_with(c.chunk_label || ' ', %s)")
+        params.append(f"Abs. {paragraph.group(1).casefold()} ")
     fallback_conditions = conditions.copy()
     fallback_params = params.copy()
     if item:
-        conditions.append("c.chunk_label LIKE %s")
-        params.append(f"%Nr. {item.group(1).casefold()}%")
+        conditions.append("(' ' || c.chunk_label) LIKE %s")
+        params.append(f"% Nr. {item.group(1).casefold()}")
 
     select_sql = f"""
         {cte}
@@ -1111,6 +1118,7 @@ def _rerank_candidates(
 
             def side_score(
                 item: tuple[float, SearchResult, bool],
+                side_terms: set[str] = side_terms,
             ) -> tuple[int, int, float, str]:
                 score, candidate, _ = item
                 heading_terms = set(_tokens(candidate["title"] or ""))

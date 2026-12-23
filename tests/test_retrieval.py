@@ -55,3 +55,8 @@ def test_permit_heading_survives_threshold(case):
 
 def test_no_expansion_for_permit_expiration():
     assert not queries._permit_phrase("Wann erlischt meine Baugenehmigung?")
+
+
+def test_wrong_law_marker_cannot_resolve_to_an_article():
+    with pytest.raises(ValueError, match="marker"):
+        queries._search_exact_citation("§ 57 BayBO", queries.date(2026, 4, 2), None, None, 5)

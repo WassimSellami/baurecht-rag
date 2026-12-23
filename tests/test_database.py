@@ -45,6 +45,17 @@ class DatabaseTests(unittest.TestCase):
     def tearDownClass(cls):
         cls.environment.stop()
 
+    def test_exact_citation_matches_whole_labels(self):
+        with psycopg.connect(DB) as conn:
+            for n, label in enumerate(("Abs. 10 Nr. 1", "Abs. 1 Nr. 10", "Abs. 1 Nr. 1"), 2):
+                conn.execute("""
+                    INSERT INTO provision_chunks
+                    (chunk_id,version_id,ordinal,parent_provision_id,citation,chunk_type,chunk_label,text)
+                    VALUES (%s,'v2',%s,'by/baybo/art-57',%s,'item',%s,'Test')
+                """, (f"item-{n}", n, f"Art. 57 {label}", label))
+        result = server.search_law("Art. 57 Abs. 1 Nr. 1 BayBO", "de-by", "2026-01-01")
+        self.assertEqual([r["passage_id"] for r in result["results"]], ["item-4"])
+
     def test_all_tools_with_real_queries(self):
         self.assertEqual(
             server.get_norm("BayBO Art. 57", "2025-02-01")["version"]["version_id"], "v1"
