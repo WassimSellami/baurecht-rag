@@ -16,7 +16,8 @@ def test_list_items_keep_shared_condition_and_ignore_dates():
 
 
 def test_art57_compact_and_html_lists_are_split():
-    records = [r for r in load_baybo_current() + load_baybo_snapshots()[0] if r.article_number == '57']
+    snapshots, _, _ = load_baybo_snapshots()
+    records = [r for r in load_baybo_current() + snapshots if r.article_number == '57']
     if not records:
         pytest.skip('Optional BayBO sources not present')
     for record in records:

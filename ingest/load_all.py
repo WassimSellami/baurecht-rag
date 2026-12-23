@@ -91,6 +91,10 @@ HTML_BODY_SELECTORS = (
 )
 
 BAYBO_ART_RE = re.compile(r"(?m)^\s*Art\.\s*(\d+[a-z]?)(?:\[\d+\])?\b")
+_BAYBO_UNALLOCATED = re.compile(
+    r"^Art\.\s*(\d+[a-z]?)\s*\[aufgrund neuer Artikelfolge in nachfolgender Neufassung nicht mehr belegt\]",
+    re.IGNORECASE,
+)
 SECTION_RE = re.compile(r"(?m)^\s*§\s*(\d+[a-z]?)\b")
 
 
@@ -257,12 +261,13 @@ def load_baybo_current() -> list[VersionRecord]:
     return records
 
 
-def load_baybo_snapshots() -> tuple[list[VersionRecord], list[str]]:
+def load_baybo_snapshots() -> tuple[list[VersionRecord], list[str], list[tuple[str, str, str, str]]]:
     meta_path = META_DIR / "baybo_snapshots_metadata.json"
     if not meta_path.is_file():
-        return [], []
+        return [], [], []
 
     records: list[VersionRecord] = []
+    markers: dict[tuple[str, str], tuple[str, str]] = {}
     skipped_snapshots: list[str] = []
 
     for snap in read_json(meta_path).get("snapshots", []):
@@ -277,6 +282,9 @@ def load_baybo_snapshots() -> tuple[list[VersionRecord], list[str]]:
             continue
 
         full_text = extract_pdf_text(pdf_path)
+        range_match = re.search(r"(?m)^\s*Art\.\s*(\d+[a-z]?)\s*[–-]\s*\d+[a-z]? aufgrund neuer Artikelfolge in nachfolgender Neufassung nicht mehr belegt\s*$", full_text, re.IGNORECASE)
+        if range_match:
+            full_text = full_text[:range_match.start()] + full_text[range_match.end():]
         matches = list(BAYBO_ART_RE.finditer(full_text))
         articles: dict[str, str] = {}
         for idx, m in enumerate(matches):
@@ -287,6 +295,10 @@ def load_baybo_snapshots() -> tuple[list[VersionRecord], list[str]]:
             start = m.start()
             end = matches[idx + 1].start() if idx + 1 < len(matches) else len(full_text)
             body = normalize_text(full_text[start:end])
+            marker = _BAYBO_UNALLOCATED.match(body)
+            if marker:
+                markers[(snap_date, marker.group(1))] = (body, snap.get("source_url") or f"local://{pdf_path.name}")
+                continue
             if art_num not in articles or len(body) > len(articles[art_num]):
                 articles[art_num] = body
 
@@ -314,7 +326,7 @@ def load_baybo_snapshots() -> tuple[list[VersionRecord], list[str]]:
                     source_url=source_url,
                 )
             )
-    return records, skipped_snapshots
+    return records, skipped_snapshots, [(version, article, text, url) for (version, article), (text, url) in markers.items()]
 
 
 def parking_annex(pages: list[str]) -> str:
@@ -449,11 +461,18 @@ def load_passau_statute(
 # ---------------------------------------------------------------------------
 # Database writer
 # ---------------------------------------------------------------------------
-def apply_to_db(records: list[VersionRecord], database_url: str) -> Counter:
+def apply_to_db(records: list[VersionRecord], database_url: str, markers: list[tuple[str, str, str, str]] = ()) -> Counter:
     import psycopg
 
     counts: Counter = Counter()
     with psycopg.connect(database_url) as conn:
+        conn.execute("""CREATE TABLE IF NOT EXISTS historical_provision_markers (
+            source_version TEXT NOT NULL,
+            article_number TEXT NOT NULL,
+            marker_text TEXT NOT NULL,
+            source_url TEXT NOT NULL,
+            PRIMARY KEY (source_version, article_number)
+        )""")
         for place in PLACES_SEED:
             conn.execute(
                 """INSERT INTO places (id, name, level, municipality_key, parent_id)
@@ -503,6 +522,19 @@ def apply_to_db(records: list[VersionRecord], database_url: str) -> Counter:
             ).fetchone()
             counts["inserted" if inserted else "already_present"] += 1
 
+        for source_version, article_number, marker_text, source_url in markers:
+            existing = conn.execute(
+                "SELECT marker_text, source_url FROM historical_provision_markers WHERE source_version=%s AND article_number=%s",
+                (source_version, article_number),
+            ).fetchone()
+            if existing is not None and tuple(existing) != (marker_text, source_url):
+                raise ValueError(f"Existing historical marker differs from source: {source_version}/{article_number}")
+            inserted = conn.execute("""INSERT INTO historical_provision_markers
+                (source_version, article_number, marker_text, source_url) VALUES (%s,%s,%s,%s)
+                ON CONFLICT DO NOTHING RETURNING article_number""",
+                (source_version, article_number, marker_text, source_url)).fetchone()
+            counts["marker_inserted" if inserted else "marker_already_present"] += 1
+
     return counts
 
 
@@ -523,7 +555,7 @@ def main() -> None:
 
     baunvo = load_baunvo()
     baybo_curr = load_baybo_current()
-    baybo_snaps, skipped_snaps = load_baybo_snapshots()
+    baybo_snaps, skipped_snaps, baybo_markers = load_baybo_snapshots()
     stpls, stpls_ab = load_passau_statute(
         "passau_stpls_articles_metadata.json", "by-passau/stpls"
     )
@@ -547,6 +579,7 @@ def main() -> None:
         if missing:
             print(f"  - BauNVO pages without an extractable body: {', '.join(missing)}")
     print(f"  - by/baybo (snapshots PDF):                {len(baybo_snaps)} versions")
+    print(f"  - by/baybo historical nonoperative markers: {len(baybo_markers)}")
     print(
         f"  - by/baybo (current HTML, source dates):  {len(baybo_curr)} versions"
     )
@@ -573,7 +606,7 @@ def main() -> None:
         raise SystemExit("No source records found; refusing to run an empty update.")
 
     db_url = os.environ.get("DATABASE_URL", DEFAULT_DATABASE_URL)
-    counts = apply_to_db(all_records, db_url)
+    counts = apply_to_db(all_records, db_url, baybo_markers)
     print(f"\nPostgreSQL load complete: {dict(counts)}")
 
 

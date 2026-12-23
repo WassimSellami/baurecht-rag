@@ -47,6 +47,15 @@ CREATE TABLE provision_versions (
     )
 );
 
+-- Historical source placeholders are provenance records, not legal provisions.
+CREATE TABLE historical_provision_markers (
+    source_version TEXT NOT NULL,
+    article_number TEXT NOT NULL,
+    marker_text TEXT NOT NULL,
+    source_url TEXT NOT NULL,
+    PRIMARY KEY (source_version, article_number)
+);
+
 CREATE INDEX idx_pv_provision_dates ON provision_versions (provision_id, valid_from, valid_to);
 CREATE INDEX idx_pv_content_hash ON provision_versions (content_hash);
 
