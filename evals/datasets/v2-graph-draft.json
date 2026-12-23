@@ -1,0 +1,602 @@
+[
+  {
+    "id": "graph-draft-001",
+    "question": "Bei welchem Stellplatzbedarf kann ein Mobilitätskonzept in Passau eine Ermäßigung ermöglichen?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "municipal_exception",
+    "split": "development",
+    "label_status": "draft_source_reference_seen_not_independently_reviewed",
+    "required_evidence_groups": [
+      {
+        "purpose": "source provision",
+        "acceptable_evidence": [
+          "by-passau/stpls/sec-3"
+        ]
+      },
+      {
+        "purpose": "referenced provision",
+        "acceptable_evidence": [
+          "by-passau/stpls/sec-2"
+        ]
+      }
+    ],
+    "optional_evidence": []
+  },
+  {
+    "id": "graph-draft-002",
+    "question": "Wie hängen die Passauer Stellplatzberechnung und eine Ermäßigung im Einzelfall zusammen?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "municipal_exception",
+    "split": "development",
+    "label_status": "draft_source_reference_seen_not_independently_reviewed",
+    "required_evidence_groups": [
+      {
+        "purpose": "source provision",
+        "acceptable_evidence": [
+          "by-passau/stpls/sec-3"
+        ]
+      },
+      {
+        "purpose": "referenced provision",
+        "acceptable_evidence": [
+          "by-passau/stpls/sec-2"
+        ]
+      }
+    ],
+    "optional_evidence": []
+  },
+  {
+    "id": "graph-draft-003",
+    "question": "Welche Grundlagen muss ich prüfen, wenn ich weniger Stellplätze durch ein Mobilitätskonzept nachweisen möchte?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "municipal_exception",
+    "split": "development",
+    "label_status": "draft_source_reference_seen_not_independently_reviewed",
+    "required_evidence_groups": [
+      {
+        "purpose": "source provision",
+        "acceptable_evidence": [
+          "by-passau/stpls/sec-3"
+        ]
+      },
+      {
+        "purpose": "referenced provision",
+        "acceptable_evidence": [
+          "by-passau/stpls/sec-2"
+        ]
+      }
+    ],
+    "optional_evidence": []
+  },
+  {
+    "id": "graph-draft-004",
+    "question": "Kann ein Mobilitätskonzept die nach der Stellplatzsatzung ermittelte Zahl notwendiger Plätze verändern?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "municipal_exception",
+    "split": "development",
+    "label_status": "draft_source_reference_seen_not_independently_reviewed",
+    "required_evidence_groups": [
+      {
+        "purpose": "source provision",
+        "acceptable_evidence": [
+          "by-passau/stpls/sec-3"
+        ]
+      },
+      {
+        "purpose": "referenced provision",
+        "acceptable_evidence": [
+          "by-passau/stpls/sec-2"
+        ]
+      }
+    ],
+    "optional_evidence": []
+  },
+  {
+    "id": "graph-draft-005",
+    "question": "Wie wird der nach § 2 ermittelte Stellplatzbedarf bei einem Mobilitätskonzept behandelt?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "municipal_exception",
+    "split": "development",
+    "label_status": "draft_source_reference_seen_not_independently_reviewed",
+    "required_evidence_groups": [
+      {
+        "purpose": "source provision",
+        "acceptable_evidence": [
+          "by-passau/stpls/sec-3"
+        ]
+      },
+      {
+        "purpose": "referenced provision",
+        "acceptable_evidence": [
+          "by-passau/stpls/sec-2"
+        ]
+      }
+    ],
+    "optional_evidence": []
+  },
+  {
+    "id": "graph-draft-006",
+    "question": "Welche Voraussetzungen gelten für eine Abweichung von der Passauer Stellplatzsatzung und welche Landesvorschrift gilt dazu?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "cross_jurisdiction",
+    "split": "development",
+    "label_status": "draft_source_reference_seen_not_independently_reviewed",
+    "required_evidence_groups": [
+      {
+        "purpose": "source provision",
+        "acceptable_evidence": [
+          "by-passau/stpls/sec-8"
+        ]
+      },
+      {
+        "purpose": "referenced provision",
+        "acceptable_evidence": [
+          "by/baybo/art-63"
+        ]
+      }
+    ],
+    "optional_evidence": []
+  },
+  {
+    "id": "graph-draft-007",
+    "question": "Kann die Stadt von weiteren Vorgaben der Stellplatzsatzung abweichen und auf welcher Grundlage?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "cross_jurisdiction",
+    "split": "development",
+    "label_status": "draft_source_reference_seen_not_independently_reviewed",
+    "required_evidence_groups": [
+      {
+        "purpose": "source provision",
+        "acceptable_evidence": [
+          "by-passau/stpls/sec-8"
+        ]
+      },
+      {
+        "purpose": "referenced provision",
+        "acceptable_evidence": [
+          "by/baybo/art-63"
+        ]
+      }
+    ],
+    "optional_evidence": []
+  },
+  {
+    "id": "graph-draft-008",
+    "question": "Wo stehen die kommunale Regel und die landesrechtlichen Voraussetzungen für Ausnahmen bei Stellplätzen?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "cross_jurisdiction",
+    "split": "development",
+    "label_status": "draft_source_reference_seen_not_independently_reviewed",
+    "required_evidence_groups": [
+      {
+        "purpose": "source provision",
+        "acceptable_evidence": [
+          "by-passau/stpls/sec-8"
+        ]
+      },
+      {
+        "purpose": "referenced provision",
+        "acceptable_evidence": [
+          "by/baybo/art-63"
+        ]
+      }
+    ],
+    "optional_evidence": []
+  },
+  {
+    "id": "graph-draft-009",
+    "question": "Welche Regeln muss ich bei einem Antrag auf Abweichung von der Passauer Stellplatzsatzung gemeinsam lesen?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "cross_jurisdiction",
+    "split": "development",
+    "label_status": "draft_source_reference_seen_not_independently_reviewed",
+    "required_evidence_groups": [
+      {
+        "purpose": "source provision",
+        "acceptable_evidence": [
+          "by-passau/stpls/sec-8"
+        ]
+      },
+      {
+        "purpose": "referenced provision",
+        "acceptable_evidence": [
+          "by/baybo/art-63"
+        ]
+      }
+    ],
+    "optional_evidence": []
+  },
+  {
+    "id": "graph-draft-010",
+    "question": "Wie verweist die Passauer Stellplatzsatzung für Abweichungen auf die Bayerische Bauordnung?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "cross_jurisdiction",
+    "split": "development",
+    "label_status": "draft_source_reference_seen_not_independently_reviewed",
+    "required_evidence_groups": [
+      {
+        "purpose": "source provision",
+        "acceptable_evidence": [
+          "by-passau/stpls/sec-8"
+        ]
+      },
+      {
+        "purpose": "referenced provision",
+        "acceptable_evidence": [
+          "by/baybo/art-63"
+        ]
+      }
+    ],
+    "optional_evidence": []
+  },
+  {
+    "id": "graph-draft-011",
+    "question": "Welche kommunale und staatliche Regel ist bei Abweichungen von der Passauer Werbeanlagensatzung relevant?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "cross_jurisdiction",
+    "split": "development",
+    "label_status": "draft_source_reference_seen_not_independently_reviewed",
+    "required_evidence_groups": [
+      {
+        "purpose": "source provision",
+        "acceptable_evidence": [
+          "by-passau/werbeanlagen/sec-5"
+        ]
+      },
+      {
+        "purpose": "referenced provision",
+        "acceptable_evidence": [
+          "by/baybo/art-63"
+        ]
+      }
+    ],
+    "optional_evidence": []
+  },
+  {
+    "id": "graph-draft-012",
+    "question": "Unter welchen Voraussetzungen kann die Stadt Abweichungen von Regeln zu Werbeanlagen gewähren?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "cross_jurisdiction",
+    "split": "development",
+    "label_status": "draft_source_reference_seen_not_independently_reviewed",
+    "required_evidence_groups": [
+      {
+        "purpose": "source provision",
+        "acceptable_evidence": [
+          "by-passau/werbeanlagen/sec-5"
+        ]
+      },
+      {
+        "purpose": "referenced provision",
+        "acceptable_evidence": [
+          "by/baybo/art-63"
+        ]
+      }
+    ],
+    "optional_evidence": []
+  },
+  {
+    "id": "graph-draft-013",
+    "question": "Wo finde ich die Vorschrift über Ausnahmen bei Werbeanlagen und die zugehörige BayBO-Bestimmung?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "cross_jurisdiction",
+    "split": "development",
+    "label_status": "draft_source_reference_seen_not_independently_reviewed",
+    "required_evidence_groups": [
+      {
+        "purpose": "source provision",
+        "acceptable_evidence": [
+          "by-passau/werbeanlagen/sec-5"
+        ]
+      },
+      {
+        "purpose": "referenced provision",
+        "acceptable_evidence": [
+          "by/baybo/art-63"
+        ]
+      }
+    ],
+    "optional_evidence": []
+  },
+  {
+    "id": "graph-draft-014",
+    "question": "Wie hängen § 5 der Werbeanlagensatzung und Art. 63 BayBO bei einer Abweichung zusammen?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "cross_jurisdiction",
+    "split": "development",
+    "label_status": "draft_source_reference_seen_not_independently_reviewed",
+    "required_evidence_groups": [
+      {
+        "purpose": "source provision",
+        "acceptable_evidence": [
+          "by-passau/werbeanlagen/sec-5"
+        ]
+      },
+      {
+        "purpose": "referenced provision",
+        "acceptable_evidence": [
+          "by/baybo/art-63"
+        ]
+      }
+    ],
+    "optional_evidence": []
+  },
+  {
+    "id": "graph-draft-015",
+    "question": "Welche Rechtsgrundlagen sind für einen Abweichungsantrag zu einer Werbeanlage in Passau zu prüfen?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "cross_jurisdiction",
+    "split": "development",
+    "label_status": "draft_source_reference_seen_not_independently_reviewed",
+    "required_evidence_groups": [
+      {
+        "purpose": "source provision",
+        "acceptable_evidence": [
+          "by-passau/werbeanlagen/sec-5"
+        ]
+      },
+      {
+        "purpose": "referenced provision",
+        "acceptable_evidence": [
+          "by/baybo/art-63"
+        ]
+      }
+    ],
+    "optional_evidence": []
+  },
+  {
+    "id": "graph-draft-016",
+    "question": "Wie kann von der Passauer Stadtbildsatzung abgewichen werden und welche Regel der BayBO ist dafür genannt?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "cross_jurisdiction",
+    "split": "development",
+    "label_status": "draft_source_reference_seen_not_independently_reviewed",
+    "required_evidence_groups": [
+      {
+        "purpose": "source provision",
+        "acceptable_evidence": [
+          "by-passau/stadtbild/sec-12"
+        ]
+      },
+      {
+        "purpose": "referenced provision",
+        "acceptable_evidence": [
+          "by/baybo/art-63"
+        ]
+      }
+    ],
+    "optional_evidence": []
+  },
+  {
+    "id": "graph-draft-017",
+    "question": "Welche städtischen und bayerischen Vorschriften betreffen eine Abweichung von der Stadtbildsatzung?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "cross_jurisdiction",
+    "split": "development",
+    "label_status": "draft_source_reference_seen_not_independently_reviewed",
+    "required_evidence_groups": [
+      {
+        "purpose": "source provision",
+        "acceptable_evidence": [
+          "by-passau/stadtbild/sec-12"
+        ]
+      },
+      {
+        "purpose": "referenced provision",
+        "acceptable_evidence": [
+          "by/baybo/art-63"
+        ]
+      }
+    ],
+    "optional_evidence": []
+  },
+  {
+    "id": "graph-draft-018",
+    "question": "Wo finde ich für eine Abweichung von Stadtbildvorgaben sowohl die Satzung als auch die landesrechtliche Regel?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "cross_jurisdiction",
+    "split": "development",
+    "label_status": "draft_source_reference_seen_not_independently_reviewed",
+    "required_evidence_groups": [
+      {
+        "purpose": "source provision",
+        "acceptable_evidence": [
+          "by-passau/stadtbild/sec-12"
+        ]
+      },
+      {
+        "purpose": "referenced provision",
+        "acceptable_evidence": [
+          "by/baybo/art-63"
+        ]
+      }
+    ],
+    "optional_evidence": []
+  },
+  {
+    "id": "graph-draft-019",
+    "question": "Wie verweist § 12 der Stadtbildsatzung auf die Regeln zu Abweichungen in Bayern?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "cross_jurisdiction",
+    "split": "development",
+    "label_status": "draft_source_reference_seen_not_independently_reviewed",
+    "required_evidence_groups": [
+      {
+        "purpose": "source provision",
+        "acceptable_evidence": [
+          "by-passau/stadtbild/sec-12"
+        ]
+      },
+      {
+        "purpose": "referenced provision",
+        "acceptable_evidence": [
+          "by/baybo/art-63"
+        ]
+      }
+    ],
+    "optional_evidence": []
+  },
+  {
+    "id": "graph-draft-020",
+    "question": "Welche Übergangsvorschrift der BayBO verweist auf die Definition der Vollgeschosse in der BauNVO?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "transition",
+    "split": "development",
+    "label_status": "draft_source_reference_seen_not_independently_reviewed",
+    "required_evidence_groups": [
+      {
+        "purpose": "source provision",
+        "acceptable_evidence": [
+          "by/baybo/art-83"
+        ]
+      },
+      {
+        "purpose": "referenced provision",
+        "acceptable_evidence": [
+          "de/baunvo/sec-20"
+        ]
+      }
+    ],
+    "optional_evidence": []
+  },
+  {
+    "id": "graph-draft-021",
+    "question": "Wie hängen die Übergangsvorschriften der BayBO und die Regelung zu Vollgeschossen in der BauNVO zusammen?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "transition",
+    "split": "development",
+    "label_status": "draft_source_reference_seen_not_independently_reviewed",
+    "required_evidence_groups": [
+      {
+        "purpose": "source provision",
+        "acceptable_evidence": [
+          "by/baybo/art-83"
+        ]
+      },
+      {
+        "purpose": "referenced provision",
+        "acceptable_evidence": [
+          "de/baunvo/sec-20"
+        ]
+      }
+    ],
+    "optional_evidence": []
+  },
+  {
+    "id": "graph-draft-022",
+    "question": "Welche Vorschriften muss ich zu Vollgeschossen und dem Verweis aus Art. 83 BayBO gemeinsam lesen?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "transition",
+    "split": "development",
+    "label_status": "draft_source_reference_seen_not_independently_reviewed",
+    "required_evidence_groups": [
+      {
+        "purpose": "source provision",
+        "acceptable_evidence": [
+          "by/baybo/art-83"
+        ]
+      },
+      {
+        "purpose": "referenced provision",
+        "acceptable_evidence": [
+          "de/baunvo/sec-20"
+        ]
+      }
+    ],
+    "optional_evidence": []
+  },
+  {
+    "id": "graph-draft-023",
+    "question": "Wo stehen das geschützte Gebiet der Werbeanlagensatzung und die dort geltenden Beschränkungen?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "municipal_cross_reference",
+    "split": "development",
+    "label_status": "draft_source_reference_seen_not_independently_reviewed",
+    "required_evidence_groups": [
+      {
+        "purpose": "source provision",
+        "acceptable_evidence": [
+          "by-passau/werbeanlagen/sec-3"
+        ]
+      },
+      {
+        "purpose": "referenced provision",
+        "acceptable_evidence": [
+          "by-passau/werbeanlagen/sec-1"
+        ]
+      }
+    ],
+    "optional_evidence": []
+  },
+  {
+    "id": "graph-draft-024",
+    "question": "Welche Regeln zu Werbeanlagen gelten im geschützten Gebiet und wie ist dieses Gebiet bestimmt?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "municipal_cross_reference",
+    "split": "development",
+    "label_status": "draft_source_reference_seen_not_independently_reviewed",
+    "required_evidence_groups": [
+      {
+        "purpose": "source provision",
+        "acceptable_evidence": [
+          "by-passau/werbeanlagen/sec-3"
+        ]
+      },
+      {
+        "purpose": "referenced provision",
+        "acceptable_evidence": [
+          "by-passau/werbeanlagen/sec-1"
+        ]
+      }
+    ],
+    "optional_evidence": []
+  },
+  {
+    "id": "graph-draft-025",
+    "question": "Wie hängen Gebietsfestlegung und Werbebeschränkungen in der Passauer Werbeanlagensatzung zusammen?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "municipal_cross_reference",
+    "split": "development",
+    "label_status": "draft_source_reference_seen_not_independently_reviewed",
+    "required_evidence_groups": [
+      {
+        "purpose": "source provision",
+        "acceptable_evidence": [
+          "by-passau/werbeanlagen/sec-3"
+        ]
+      },
+      {
+        "purpose": "referenced provision",
+        "acceptable_evidence": [
+          "by-passau/werbeanlagen/sec-1"
+        ]
+      }
+    ],
+    "optional_evidence": []
+  }
+]

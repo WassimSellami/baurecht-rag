@@ -14,6 +14,8 @@ def test_metrics_include_failures_and_duplicate_provisions():
     assert result['hit1'] == 0.5
     assert result['recall5'] == 0.5
     assert result['coverage10'] == 0.5
+    assert result['coverage5'] == 0.5
+    assert result['group_recall5'] == 0.5
     assert result['mrr'] == 0.5
     assert result['failures'] == 1
 
