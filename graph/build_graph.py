@@ -20,12 +20,13 @@ DEFAULT_DATABASE_URL = "postgresql://baurecht:baurecht@localhost:5432/baurecht"
 CITATION_RE = re.compile(
     r"(?<![\w])(?:"
     r"(?P<law_first>BayBO|BauNVO|BauGB|StplS|Werbeanlagensatzung|Stadtbildsatzung)"
-    r"\s+(?P<kind_first>Art\.|§)\s*(?P<num_first>\d+[a-z]?)"
+    r"\s+(?P<kind_first>Art\.|§)\s*(?P<num_first>\d+(?:[a-z](?![a-z]))?)"
     r"(?:\s*(?:Abs\.|Satz|Nr\.|Ziffer)\s*\d+[a-z]?)*"
-    r"|(?P<kind>Art\.|§)\s*(?P<num>\d+[a-z]?)"
+    r"|(?P<kind>Art\.|§)\s*(?P<num>\d+(?:[a-z](?![a-z]))?)"
     r"(?:\s*(?:Abs\.|Satz|Nr\.|Ziffer)\s*\d+[a-z]?)*"
     r"(?:\s+(?P<law>BayBO|BauNVO|BauGB|StplS|Werbeanlagensatzung|Stadtbildsatzung))?"
-    r")\b"
+    r")\b",
+    re.IGNORECASE,
 )
 
 LAW_NAME_TO_ID = {
@@ -41,16 +42,17 @@ def resolve_target(
     kind: str, num: str, explicit_law: str | None, source_law_id: str
 ) -> str | None:
     if explicit_law:
-        if explicit_law not in LAW_NAME_TO_ID:
+        law = next((name for name in LAW_NAME_TO_ID if name.casefold() == explicit_law.casefold()), None)
+        if law is None:
             return None  # e.g. BauGB (out of v1 corpus)
-        law_id, prefix = LAW_NAME_TO_ID[explicit_law]
-        return f"{law_id}/{prefix}-{num}"
+        law_id, prefix = LAW_NAME_TO_ID[law]
+        return f"{law_id}/{prefix}-{num.casefold()}"
 
     # Implicit same-law reference
-    if kind == "Art." and source_law_id == "by/baybo":
-        return f"by/baybo/art-{num}"
+    if kind.casefold() == "art." and source_law_id == "by/baybo":
+        return f"by/baybo/art-{num.casefold()}"
     if kind == "§" and source_law_id != "by/baybo":
-        return f"{source_law_id}/sec-{num}"
+        return f"{source_law_id}/sec-{num.casefold()}"
     return None
 
 
