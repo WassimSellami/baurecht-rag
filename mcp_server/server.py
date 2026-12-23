@@ -84,8 +84,9 @@ def search_law(
     as_of: str,
     limit: int = 5,
     level: Literal["eu", "federal", "state", "municipal"] | None = None,
+    retrieval_mode: Literal["default", "hybrid"] = "default",
 ) -> dict[str, object]:
-    """Search law as of YYYY-MM-DD. Places: de-by-passau (or Passau), de-by (Bayern), de (Deutschland). Omit level to search all jurisdiction levels."""
+    """Find dated legal passages for a question or exact citation. Use YYYY-MM-DD and place de-by-passau (Passau), de-by (Bayern), or de; omit level to include all available levels. Set retrieval_mode to hybrid for BM25 plus BGE-M3 and RRF without graph or heuristic reranking; default uses the configured pipeline. Results may be incomplete: reformulate and search again, then use get_norm for full provisions. Check retrieval_status, notice, sources, and effective_date_verified before relying on a result."""
     print("search_law entered", file=sys.stderr, flush=True)
 
     if not question.strip() or len(question) > 2000:
@@ -94,18 +95,22 @@ def search_law(
         raise ValueError("place_id must not be blank.")
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 10:
         raise ValueError("limit must be an integer from 1 to 10.")
+    if retrieval_mode not in ("default", "hybrid"):
+        raise ValueError("retrieval_mode must be default or hybrid.")
 
     effective_date = _parse_effective_date(as_of)
 
     try:
         print("hybrid retrieval started", file=sys.stderr, flush=True)
         started_at = time.perf_counter()
+        options = {"use_graph": False, "use_reranker": False} if retrieval_mode == "hybrid" else {}
         details = search_law_hybrid_detailed(
             question.strip(),
             place=_normalize_place_id(place_id),
             as_of=effective_date,
             limit=limit,
             level=level,
+            **options,
         )
         results = details["results"]
         elapsed = time.perf_counter() - started_at
@@ -151,12 +156,15 @@ def search_law(
         }
 
     notice = details["notice"]
+    if not results:
+        notice = ((notice or "") + " No matching passages were returned; this does not establish that no applicable law exists. Try another search or consult authoritative sources.").strip()
     if any(not result["effective_date_verified"] for result in results):
         notice = ((notice or "") + " Some commencement dates are unverified. "
                   "Do not infer applicability from these stored dates.").strip()
     response = {
         "as_of": effective_date.isoformat(),
         "place_id": _normalize_place_id(place_id),
+        "retrieval_mode": retrieval_mode,
         "results": [_serialize_result(result) for result in results],
         "retrieval_status": details["dense_status"],
         "notice": notice,
@@ -184,57 +192,65 @@ def _provision_id(value: str) -> str:
 
 @mcp.tool()
 def get_norm(citation: str, as_of: str) -> dict[str, object]:
-    """Get a provision version by citation or provision ID on a specified date."""
-    return {
-        "version": queries.get_norm_record(_provision_id(citation), _parse_effective_date(as_of))
-    }
+    """Retrieve the full stored provision on YYYY-MM-DD using its provision_id from search_law or an unqualified citation such as BayBO Art. 57. Null means no stored version matched, not that no law exists. Check source_url and effective_date_verified."""
+    version = queries.get_norm_record(_provision_id(citation), _parse_effective_date(as_of))
+    return {"version": version, "notice": _version_notice([version] if version else [])}
+
+
+def _version_notice(versions: list[dict]) -> str | None:
+    if not versions:
+        return "No stored version was found; this does not establish that no law exists."
+    if any(not version["effective_date_verified"] for version in versions):
+        return "Some commencement dates are unverified; do not infer applicability from stored dates."
+    return None
 
 
 @mcp.tool()
 def list_versions(citation: str) -> dict[str, object]:
-    """List stored versions of a provision by citation or provision ID."""
-    return {"versions": queries.list_versions(_provision_id(citation))}
+    """List available stored versions of one provision, oldest first, with dates and source metadata. Use a provision_id or unqualified citation. Missing versions do not establish that no historical version existed; check date verification."""
+    versions = queries.list_versions(_provision_id(citation))
+    return {"versions": versions, "notice": _version_notice(versions)}
 
 
 @mcp.tool()
 def diff_versions(citation: str, date_a: str, date_b: str) -> dict[str, object]:
-    """Compare a provision's versions on two dates, including word and paragraph changes."""
-    return {
-        "diff": queries.diff_versions(
-            _provision_id(citation), _parse_effective_date(date_a), _parse_effective_date(date_b)
-        )
-    }
+    """Compare stored versions of one provision on date_a and date_b (YYYY-MM-DD), including text changes and source metadata. A missing comparison means the corpus lacks a matching version; inspect date verification and transition rules separately."""
+    diff = queries.diff_versions(
+        _provision_id(citation), _parse_effective_date(date_a), _parse_effective_date(date_b)
+    )
+    return {"diff": diff, "notice": _version_notice([diff["version_a"], diff["version_b"]] if diff else [])}
 
 
 @mcp.tool()
 def resolve_references(citation: str, as_of: str, direction: str = "both") -> dict[str, object]:
-    """Resolve direct incoming and outgoing legal references on a date."""
+    """Follow direct incoming, outgoing, or both reference directions for a provision on YYYY-MM-DD. Edges are extracted and may be unverified; inspect edge_verified, extraction_method, source and target date verification, and source URLs. Unresolved or absent references do not prove that no reference exists. Repeat calls to explore further hops."""
     if direction not in ("incoming", "outgoing", "both"):
         raise ValueError("direction must be incoming, outgoing, or both.")
     return {
         "references": _resolve_references(
             _provision_id(citation), _parse_effective_date(as_of), direction
-        )
+        ),
+        "notice": "References may be incomplete or unverified. A missing reference does not establish that none exists; inspect edge and date verification.",
     }
 
 
 @mcp.tool()
 def applicable_law(topic: str, place_id: str, as_of: str, limit: int = 10) -> dict[str, object]:
-    """Find topic-matching law by jurisdiction; results may not be exhaustive."""
+    """Find topic-matching stored provisions for a place and YYYY-MM-DD. Places include Passau, de-by and de. Results and verified enabling references may be incomplete; use search_law for alternative wording, get_norm for full text, and inspect effective_date_verified."""
     if not topic.strip() or len(topic) > 2000 or not place_id.strip() or len(place_id) > 200:
         raise ValueError("Supply a topic and place ID within the length limits.")
     if isinstance(limit, bool) or not 1 <= limit <= 10:
         raise ValueError("limit must be an integer from 1 to 10.")
-    return {
-        "results": queries.applicable_law(
-            topic.strip(), _normalize_place_id(place_id), _parse_effective_date(as_of), limit
-        )
-    }
+    results = queries.applicable_law(
+        topic.strip(), _normalize_place_id(place_id), _parse_effective_date(as_of), limit
+    )
+    notice = _version_notice(results) or ""
+    return {"results": results, "notice": (notice + " Enabling references may be incomplete and are not independently checked for validity on the requested date.").strip()}
 
 
 @mcp.tool()
 def check_citation(claim: str, citation: str, as_of: str) -> dict[str, object]:
-    """Check stored date coverage. Unverified commencement gives null validity. Claim support is not assessed."""
+    """Check whether a cited provision has a stored version for YYYY-MM-DD and whether later versions exist. Null validity means commencement is unverified. This does not assess whether the provision supports the claim; retrieve and review the full text and exceptions."""
     if not claim.strip() or len(claim) > 2000:
         raise ValueError("claim must be nonempty and at most 2000 characters.")
     return queries.check_citation(
