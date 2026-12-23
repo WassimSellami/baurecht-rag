@@ -25,3 +25,16 @@ def test_draft_questions_have_no_corrupted_question_marks():
     assert sum(c['split'] == 'development' for c in cases) >= 30
     assert any(c['split'] == 'held_out' for c in cases)
     assert all(c['question'].endswith('?') and '?' not in c['question'][:-1] for c in cases)
+
+
+def test_mcp_mode_metrics_include_failures_and_duplicate_passages():
+    from evals.compare_mcp_modes import summarize as summarize_mcp
+
+    stats = summarize_mcp([
+        {'targets': ['a', 'b'], 'provision_ids': ['a', 'a', 'b'], 'seconds': 1.0},
+        {'targets': ['c'], 'error': 'failure', 'seconds': 2.0},
+    ])
+    assert stats['hit1'] == 0.5
+    assert stats['recall5'] == 0.5
+    assert stats['complete5'] == 0.5
+    assert stats['errors'] == 1
