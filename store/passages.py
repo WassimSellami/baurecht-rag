@@ -25,6 +25,19 @@ def build_passages(
     version_id: str, law_id: str, article_number: str, text: str
 ) -> list[Passage]:
     """Split a provision into paragraphs and numbered items when identifiable."""
+    if article_number.startswith("Anlage "):
+        rows = []
+        for ordinal, line in enumerate(text.splitlines()):
+            match = re.match(r"Nr\. \d+(?:\.\d+)*\b", line)
+            if not match:
+                raise ValueError(f"Malformed annex row in {version_id}")
+            label = match.group()
+            rows.append(Passage(
+                chunk_id=f"{version_id}#passage-{ordinal:04d}", ordinal=ordinal,
+                citation=f"{article_number} {label}", chunk_type="item",
+                chunk_label=label, text=f"{article_number} {line}",
+            ))
+        return rows
     kind = "Art." if law_id == "by/baybo" else "§"
     base_citation = f"{kind} {article_number}"
     paragraph_matches = list(_PARAGRAPH_MARKER.finditer(text))

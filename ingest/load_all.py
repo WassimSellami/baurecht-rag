@@ -292,6 +292,52 @@ def load_baybo_snapshots() -> tuple[list[VersionRecord], list[str]]:
     return records, skipped_snapshots
 
 
+def parking_annex(pages: list[str]) -> str:
+    """Read the four-column Richtzahlenliste, preserving wrapped cells across pages."""
+    rows: dict[str, list[list[str]]] = {}
+    headers = None
+    for page in pages:
+        lines = [line for line in page.splitlines() if line.strip()]
+        if not lines:
+            continue
+        # Layout spacing varies per page. Repeated aligned starts identify columns.
+        starts = Counter(m.start() for line in lines for m in re.finditer(r"(?<=   )\S", line))
+        columns = sorted(i for i, count in starts.items() if count > 1)
+        if len(columns) != 3:
+            raise ValueError("Unexpected parking annex column layout")
+        a, b, c = columns
+        for line in lines:
+            if line.strip().startswith("Anlage "):
+                continue
+            number = line[:a].strip()
+            values = [line[a:b].strip(), line[b:c].strip(), line[c:].strip()]
+            if number == "Nr.":
+                if "Kfz" not in values[1] or "Fahrrad" not in values[2]:
+                    raise ValueError("Unexpected parking annex headers")
+                headers = values
+                continue
+            if number:
+                if not re.fullmatch(r"\d+(?:\.\d+)*", number) or number in rows:
+                    raise ValueError(f"Unexpected parking annex row {number!r}")
+                cells = rows[number] = [[], [], []]
+            elif not rows:
+                raise ValueError("Parking annex starts with an orphaned cell")
+            for cell, value in zip(cells, values):
+                if value:
+                    cell.append(value)
+    if not headers or not rows:
+        raise ValueError("Incomplete parking annex")
+    output = []
+    for number, cells in rows.items():
+        fields = []
+        for label, cell in zip(headers, cells):
+            if cell:
+                value = normalize_text("\n".join(cell))
+                fields.append(f"{label}: {value}")
+        output.append(f"Nr. {number} " + " | ".join(fields))
+    return "\n".join(output)
+
+
 def load_passau_statute(
     meta_filename: str, law_id: str
 ) -> tuple[list[VersionRecord], int]:
@@ -314,10 +360,28 @@ def load_passau_statute(
         if not pdf_path.is_file():
             continue
 
-        full_text = extract_pdf_text(pdf_path)
         pub_date = parse_german_or_iso_date(item.get("source_published_on"))
         v_from = pub_date or date.fromisoformat(item["fetched_at"][:10])
 
+        annex = None
+        if law_id == "by-passau/stpls":
+            pages = PdfReader(str(pdf_path)).pages
+            body_pages = []
+            for first, page in enumerate(pages):
+                text = page.extract_text() or ""
+                if text.strip().startswith("Anlage 1 - Richtzahlenliste"):
+                    break
+                body_pages.append(text)
+            else:
+                raise ValueError("Missing or unsupported parking annex")
+            annex = parking_annex([p.extract_text(extraction_mode="layout") for p in pages[first:]])
+            full_text, *signature = re.split(
+                r"(?m)^Passau,\s*\d{1,2}\.\d{1,2}\.\d{4}\s*$", "\n".join(body_pages), maxsplit=1
+            )
+            if not signature:
+                raise ValueError("Missing parking statute signature boundary")
+        else:
+            full_text = extract_pdf_text(pdf_path)
         matches = list(SECTION_RE.finditer(full_text))
         sections: dict[str, str] = {}
         for idx, m in enumerate(matches):
@@ -330,11 +394,13 @@ def load_passau_statute(
 
         if not sections:
             sections = {"full": normalize_text(full_text)}
+        if annex:
+            sections["Anlage 1"] = annex
 
         for sec_num, body in sections.items():
             if not body:
                 continue
-            provision_id = f"{law_id}/sec-{sec_num}"
+            provision_id = f"{law_id}/anlage-1" if sec_num == "Anlage 1" else f"{law_id}/sec-{sec_num}"
             records.append(
                 VersionRecord(
                     law_id=law_id,
