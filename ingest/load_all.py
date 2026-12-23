@@ -31,6 +31,13 @@ DEFAULT_DATABASE_URL = "postgresql://baurecht:baurecht@localhost:5432/baurecht"
 
 # Verify the BauNVO date against the local source.
 BAUNVO_VALID_FROM = date(2023, 7, 7)
+# https://www.verkuendung-bayern.de/gvbl/2026-745/ § 1 takes effect on
+# 2027-01-01 (§ 2). The cached
+# pre-2027 consolidated text must not be served as the amended text.
+BAYBO_2027_CHANGED = frozenset({
+    "2", "4", "6", "26", "27", "28", "30", "32", "34", "37", "44a", "46",
+    "57", "62b", "63", "69", "77", "79", "81", "83",
+})
 
 PLACES_SEED = [
     ("de", "Deutschland", "federal", None, None),
@@ -237,7 +244,8 @@ def load_baybo_current() -> list[VersionRecord]:
                 version_id=f"{provision_id}/{valid_from.isoformat()}",
                 text=text,
                 valid_from=valid_from,
-                valid_to=None,
+                valid_to=(date(2026, 12, 31) if valid_from < date(2027, 1, 1)
+                          and art_num.casefold() in BAYBO_2027_CHANGED else None),
                 source_published_on=None,
                 # BAYERN.RECHT gives a consolidated, non-official version date.
                 # Independent verification against the relevant enactments is pending.

@@ -571,7 +571,7 @@ def _passage_coverage(
 
 
 def temporal_coverage_gaps(as_of: date, place: str | None, level: str | None) -> list[dict]:
-    """Report bracketed gaps in stored provision versions, not legal repeal."""
+    """Report provisions without a stored version, not conclusions about legal validity."""
     _validate_level(level)
     cte, params = _place_scope_sql(place)
     filters = []
@@ -586,12 +586,11 @@ def temporal_coverage_gaps(as_of: date, place: str | None, level: str | None) ->
             SELECT l.id AS law_id, count(*) AS provisions_with_gaps
             FROM provisions p JOIN laws l ON l.id = p.law_id
             WHERE {" AND ".join(filters) + " AND " if filters else ""}
-              EXISTS (SELECT 1 FROM provision_versions v WHERE v.provision_id=p.id AND v.valid_to < %s)
-              AND EXISTS (SELECT 1 FROM provision_versions v WHERE v.provision_id=p.id AND v.valid_from > %s)
+              EXISTS (SELECT 1 FROM provision_versions v WHERE v.provision_id=p.id)
               AND NOT EXISTS (SELECT 1 FROM provision_versions v WHERE v.provision_id=p.id
                               AND v.valid_from <= %s AND (v.valid_to IS NULL OR v.valid_to >= %s))
             GROUP BY l.id ORDER BY l.id""",
-            [*params, as_of, as_of, as_of, as_of],
+            [*params, as_of, as_of],
         ).fetchall()
     return [dict(row) for row in rows]
 

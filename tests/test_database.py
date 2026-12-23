@@ -110,7 +110,7 @@ class DatabaseTests(unittest.TestCase):
         self.assertEqual(server.queries.temporal_coverage_gaps(date(2025, 3, 1), 'de-by', None), [])
         result = server.search_law('Art. 57 BayBO', 'de-by', '2025-02-01')
         self.assertEqual(result['temporal_coverage_gaps'], gaps)
-        self.assertIn('gaps between stored', result['notice'])
+        self.assertIn('no stored version', result['notice'])
 
     def test_existing_version_conflict_stops_update(self):
         record = VersionRecord(
@@ -132,6 +132,17 @@ class DatabaseTests(unittest.TestCase):
         self.assertEqual(
             server.get_norm("BayBO Art. 57", "2025-02-01")["version"]["content_hash"], "hash1"
         )
+
+    def test_expired_cached_version_is_not_returned_as_future_law(self):
+        with psycopg.connect(DB) as conn:
+            conn.execute("INSERT INTO provisions (id,law_id,article_number) VALUES ('by/baybo/art-4','by/baybo','4')")
+            conn.execute("""INSERT INTO provision_versions
+                (version_id,provision_id,text,valid_from,valid_to,content_hash,source_url,effective_date_verified)
+                VALUES ('future-old','by/baybo/art-4','old','2026-05-01','2026-12-31','future','https://example.org/future',false)""")
+        result = server.check_citation('claim', 'Art. 4 BayBO', '2027-01-01')
+        self.assertIsNone(result['valid_on_date'])
+        self.assertEqual(result['coverage_status'], 'missing_version')
+        self.assertIn('by/baybo', {gap['law_id'] for gap in server.queries.temporal_coverage_gaps(date(2027, 1, 1), 'de-by', None)})
 
     def test_only_verified_authorization_edges_are_exposed(self):
         with psycopg.connect(DB) as conn:

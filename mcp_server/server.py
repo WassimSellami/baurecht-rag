@@ -162,7 +162,7 @@ def search_law(
     if not results:
         notice = ((notice or "") + " No matching passages were returned; this does not establish that no applicable law exists. Try another search or consult authoritative sources.").strip()
     if coverage_gaps:
-        notice = ((notice or "") + " Some laws have gaps between stored provision versions on this date; absence of a passage is not proof of repeal or invalidity.").strip()
+        notice = ((notice or "") + " Some provisions have no stored version for this date; this may reflect missing data or legal changes, not proof of repeal or invalidity.").strip()
     if any(not result["effective_date_verified"] for result in results):
         notice = ((notice or "") + " Some commencement dates are unverified. "
                   "Do not infer applicability from these stored dates.").strip()

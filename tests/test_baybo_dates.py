@@ -24,3 +24,7 @@ def test_baybo_cached_html_is_not_backdated():
     assert all(r.valid_from == date(2026, 5, 1) for r in records)
     assert all(not r.effective_date_verified for r in records)
     assert all(r.version_id.endswith('/2026-05-01') for r in records)
+    by_article = {r.article_number: r for r in records}
+    assert by_article['57'].valid_to == date(2026, 12, 31)
+    assert by_article['44a'].valid_to == date(2026, 12, 31)
+    assert by_article['1'].valid_to is None
