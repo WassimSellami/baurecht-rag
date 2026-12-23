@@ -84,7 +84,7 @@ def search_law(
     as_of: str,
     limit: int = 5,
     level: Literal["eu", "federal", "state", "municipal"] | None = None,
-    retrieval_mode: Literal["default", "hybrid"] = "default",
+    retrieval_mode: Literal["default", "hybrid"] = "hybrid",
 ) -> dict[str, object]:
     """Find dated legal passages for a question or exact citation. Use YYYY-MM-DD and place de-by-passau (Passau), de-by (Bayern), or de; omit level to include all available levels. Set retrieval_mode to hybrid for BM25 plus BGE-M3 and RRF without graph or heuristic reranking; default uses the configured pipeline. Results may be incomplete: reformulate and search again, then use get_norm for full provisions. Check retrieval_status, notice, sources, and effective_date_verified before relying on a result."""
     print("search_law entered", file=sys.stderr, flush=True)

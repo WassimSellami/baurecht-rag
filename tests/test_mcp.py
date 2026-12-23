@@ -40,7 +40,7 @@ class ToolTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             server.search_law("question", "de", "2025-01-01", retrieval_mode="other")
 
-    def test_agent_can_select_plain_hybrid_without_changing_default(self):
+    def test_plain_hybrid_is_default_and_legacy_mode_remains_available(self):
         details = {"results": [], "dense_status": "available", "notice": None}
         with patch.object(server, "search_law_hybrid_detailed", return_value=details) as search:
             result = server.search_law("question", "passau", "2026-04-02", retrieval_mode="hybrid")
@@ -48,6 +48,9 @@ class ToolTests(unittest.TestCase):
             self.assertFalse(search.call_args.kwargs["use_graph"])
             self.assertFalse(search.call_args.kwargs["use_reranker"])
             server.search_law("question", "passau", "2026-04-02")
+            self.assertFalse(search.call_args.kwargs["use_graph"])
+            self.assertFalse(search.call_args.kwargs["use_reranker"])
+            server.search_law("question", "passau", "2026-04-02", retrieval_mode="default")
             self.assertNotIn("use_graph", search.call_args.kwargs)
 
     def test_place_names_and_invalid_place_errors(self):
