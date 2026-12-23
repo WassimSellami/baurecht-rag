@@ -9,3 +9,5 @@ pg_restore --no-owner --no-acl --exit-on-error -d "$ISOLATED_DATABASE_URL" /path
 ```
 
 Check the target before running the command. The VM's 2026-12-23 dump was restored with this equivalent command inside a network-isolated temporary pgvector container; it contained 389 versions, 1,357 chunks, 1,357 embeddings and 1,048 graph edges. Archive readability checks do not replace periodic restore drills or off-host copies.
+
+For a future database cutover, `BAURECHT_BACKUP_DB` selects the database to dump. Non-default databases use separate subdirectories, so their retention never deletes the original `baurecht` backups. The installed timer currently backs up only `baurecht`: before switching an application to another database, install the updated backup script, configure the service environment for the new name, run and restore-test a backup, and verify the timer. Changing the application connection alone does not change the backup target.

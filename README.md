@@ -96,6 +96,10 @@ Set these as Coolify runtime secrets/environment values, not in source control:
 - `DB_PASSWORD`: a strong database password. The app receives the host, port,
   database, user, and password as separate `PG*` settings; URI escaping is not
   required. Existing local `DATABASE_URL` configuration remains supported.
+- For a separately provisioned read-only application login and database, set
+  `APP_DB_USER`, `APP_DB_PASSWORD` and `APP_DB_NAME`. If omitted, the previous
+  database connection is retained. Provision grants and configure and test
+  backups for the selected database before switching traffic.
 The public MCP service has no authentication. Anyone who can reach it can call
 its read-only tools. It limits POST requests to 120 per minute across the service,
 caps request bodies at 64 KiB, and bounds search and tool inputs. It does not

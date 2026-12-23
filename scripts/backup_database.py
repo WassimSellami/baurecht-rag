@@ -3,12 +3,17 @@
 import datetime as dt
 import fcntl
 import os
+import re
 import shutil
 import subprocess
 import tempfile
 from pathlib import Path
 
-ROOT = Path('/home/ubuntu/baurechtrag-backups')
+DATABASE = os.environ.get('BAURECHT_BACKUP_DB', 'baurecht')
+if not re.fullmatch(r'[a-z][a-z0-9_]{0,62}', DATABASE):
+    raise ValueError('Invalid backup database name')
+BASE_ROOT = Path('/home/ubuntu/baurechtrag-backups')
+ROOT = BASE_ROOT if DATABASE == 'baurecht' else BASE_ROOT / DATABASE
 CONTAINER = 'baurechtrag-db-1'
 RESERVE = 1024**3
 
@@ -26,7 +31,7 @@ def main():
         try:
             with os.fdopen(fd, 'wb') as out:
                 subprocess.run(['docker', 'exec', CONTAINER, 'pg_dump', '-U', 'baurecht',
-                                '-Fc', '-Z', '6', 'baurecht'], stdout=out, check=True)
+                                '-Fc', '-Z', '6', DATABASE], stdout=out, check=True)
                 out.flush()
                 os.fsync(out.fileno())
             if not tmp.stat().st_size:
