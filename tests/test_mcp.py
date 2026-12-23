@@ -9,6 +9,11 @@ from mcp_server.http import app
 
 
 class ToolTests(unittest.TestCase):
+    def setUp(self):
+        patcher = patch.object(server.queries, "temporal_coverage_gaps", return_value=[])
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_citation_mapping(self):
         self.assertEqual(server._provision_id("BayBO Art. 57"), "by/baybo/art-57")
         self.assertEqual(server._provision_id("by/baybo/art-57"), "by/baybo/art-57")

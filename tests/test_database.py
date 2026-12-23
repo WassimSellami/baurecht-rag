@@ -91,9 +91,26 @@ class DatabaseTests(unittest.TestCase):
         self.assertIn("unverified", result["notice"])
 
     def test_verified_boundary_after_uncertain_version(self):
-        for day, expected in (("2024-12-31", False), ("2025-12-31", None), ("2026-01-01", True)):
+        for day, expected in (("2024-12-31", None), ("2025-12-31", None), ("2026-01-01", True)):
             result = server.check_citation("claim", "Art. 57 BayBO", day)
             self.assertIs(result["valid_on_date"], expected)
+        missing = server.check_citation("claim", "Art. 57 BayBO", "2024-12-31")
+        self.assertEqual(missing["coverage_status"], "missing_version")
+        self.assertIsNone(missing["changed_after"])
+
+    def test_bracketed_corpus_gaps_are_reported(self):
+        with psycopg.connect(DB) as conn:
+            conn.execute("INSERT INTO provisions (id,law_id,article_number) VALUES ('by/baybo/art-3','by/baybo','3')")
+            conn.execute("""INSERT INTO provision_versions
+                (version_id,provision_id,text,valid_from,valid_to,content_hash,source_url,effective_date_verified)
+                VALUES ('gap-old','by/baybo/art-3','old','2025-01-01','2025-01-31','gap1','https://example.org/a',true),
+                       ('gap-new','by/baybo/art-3','new','2025-03-01',NULL,'gap2','https://example.org/b',false)""")
+        gaps = server.queries.temporal_coverage_gaps(date(2025, 2, 1), 'de-by', None)
+        self.assertEqual(gaps, [{'law_id': 'by/baybo', 'provisions_with_gaps': 1}])
+        self.assertEqual(server.queries.temporal_coverage_gaps(date(2025, 3, 1), 'de-by', None), [])
+        result = server.search_law('Art. 57 BayBO', 'de-by', '2025-02-01')
+        self.assertEqual(result['temporal_coverage_gaps'], gaps)
+        self.assertIn('gaps between stored', result['notice'])
 
     def test_existing_version_conflict_stops_update(self):
         record = VersionRecord(

@@ -30,7 +30,7 @@ def stats(rows):
             'p50_seconds':median(values),'p95_seconds':values[(95*len(values)-1)//100], 'max_seconds':max(values)}
 
 
-async def run():
+async def run(probe_date='2026-04-02'):
     cases=[c for c in json.loads(Path('evals/datasets/v2-draft.json').read_text(encoding='utf-8')) if c['split']=='development']
     env={k:os.environ[k] for k in ('DATABASE_URL','HF_HOME','HF_HUB_OFFLINE','OMP_NUM_THREADS') if k in os.environ}
     params=StdioServerParameters(command=sys.executable,args=['-m','mcp_server.server'],env=env)
@@ -72,13 +72,13 @@ async def run():
         elapsed=perf_counter()-start;used=cpu_seconds()-start_cpu
         exact=[]
         for citation in ('Art. 57 BayBO','Art. 6 BayBO','Art. 12 BayBO','Art. 31 BayBO','Art. 63 BayBO'):
-            exact.append(await call('search_law',{'question':citation,'place_id':'passau','as_of':'2026-04-02','limit':5}))
-        requests={'get_norm':{'citation':'Art. 57 BayBO','as_of':'2026-04-02'},
+            exact.append(await call('search_law',{'question':citation,'place_id':'passau','as_of':probe_date,'limit':5}))
+        requests={'get_norm':{'citation':'Art. 57 BayBO','as_of':probe_date},
                   'list_versions':{'citation':'Art. 57 BayBO'},
-                  'diff_versions':{'citation':'Art. 57 BayBO','date_a':'2025-11-01','date_b':'2026-04-02'},
-                  'resolve_references':{'citation':'Art. 57 BayBO','as_of':'2026-04-02'},
-                  'applicable_law':{'topic':'Stellplätze','place_id':'passau','as_of':'2026-04-02'},
-                  'check_citation':{'claim':'Test','citation':'Art. 57 BayBO','as_of':'2026-04-02'}}
+                  'diff_versions':{'citation':'Art. 57 BayBO','date_a':'2025-11-01','date_b':probe_date},
+                  'resolve_references':{'citation':'Art. 57 BayBO','as_of':probe_date},
+                  'applicable_law':{'topic':'Stellplätze','place_id':'passau','as_of':probe_date},
+                  'check_citation':{'claim':'Test','citation':'Art. 57 BayBO','as_of':probe_date}}
         other={name:await call(name,arguments) for name,arguments in requests.items()}
         parallel=await asyncio.gather(*(call('search_law',args(c)) for c in cases[1:3]))
         return {'initialization_seconds':initialized,'first_search':first,'time_to_first_result_seconds':first_total,
@@ -88,8 +88,8 @@ async def run():
 
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--output',required=True);args=p.parse_args()
-    Path(args.output).write_text(json.dumps(asyncio.run(run()),indent=2,ensure_ascii=False)+'\n',encoding='utf-8')
+    p=argparse.ArgumentParser();p.add_argument('--output',required=True);p.add_argument('--as-of',default='2026-04-02');args=p.parse_args()
+    Path(args.output).write_text(json.dumps(asyncio.run(run(args.as_of)),indent=2,ensure_ascii=False)+'\n',encoding='utf-8')
 
 
 if __name__ == '__main__':

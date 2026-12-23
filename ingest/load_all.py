@@ -29,9 +29,8 @@ META_DIR = DATA_DIR / "metadata"
 
 DEFAULT_DATABASE_URL = "postgresql://baurecht:baurecht@localhost:5432/baurecht"
 
-# Verify these two dates against your local BauNVO file and data/baybo/BayBO.html
+# Verify the BauNVO date against the local source.
 BAUNVO_VALID_FROM = date(2023, 7, 7)
-BAYBO_CURRENT_VALID_FROM = date(2026, 4, 1)
 
 PLACES_SEED = [
     ("de", "Deutschland", "federal", None, None),
@@ -147,6 +146,19 @@ def extract_html_body(html_path: Path) -> str:
     return normalize_text(container.get_text(separator=" "))
 
 
+def baybo_html_start_date(html_path: Path) -> date:
+    """Read the source's version boundary; never assign an assumed snapshot date."""
+    soup = BeautifulSoup(html_path.read_text(encoding="utf-8", errors="replace"), "html.parser")
+    metadata = soup.select_one("#doc-metadata")
+    matches = re.findall(r"\bText gilt ab:\s*(\d{2}\.\d{2}\.\d{4})\b", metadata.get_text(" ") if metadata else "")
+    if len(matches) != 1:
+        raise ValueError(f"Missing or ambiguous BayBO version date in {html_path.name}")
+    result = parse_german_or_iso_date(matches[0])
+    if result is None:
+        raise ValueError(f"Invalid BayBO version date in {html_path.name}")
+    return result
+
+
 def extract_pdf_text(pdf_path: Path) -> str:
     reader = PdfReader(str(pdf_path))
     return "\n".join((page.extract_text() or "") for page in reader.pages)
@@ -209,6 +221,7 @@ def load_baybo_current() -> list[VersionRecord]:
         html_path = resolve_local_path(item["raw_file"])
         if not html_path.is_file():
             continue
+        valid_from = baybo_html_start_date(html_path)
         text = extract_html_body(html_path)
         if not text:
             continue
@@ -219,12 +232,14 @@ def load_baybo_current() -> list[VersionRecord]:
                 provision_id=provision_id,
                 article_number=art_num,
                 title=item.get("title"),
-                version_id=f"{provision_id}/{BAYBO_CURRENT_VALID_FROM.isoformat()}",
+                version_id=f"{provision_id}/{valid_from.isoformat()}",
                 text=text,
-                valid_from=BAYBO_CURRENT_VALID_FROM,
+                valid_from=valid_from,
                 valid_to=None,
                 source_published_on=None,
-                effective_date_verified=True,
+                # BAYERN.RECHT gives a consolidated, non-official version date.
+                # Independent verification against the relevant enactments is pending.
+                effective_date_verified=False,
                 content_hash=sha256_text(text),
                 source_url=item["url"],
             )
@@ -517,7 +532,7 @@ def main() -> None:
     )
     print(f"  - by/baybo (snapshots PDF):                {len(baybo_snaps)} versions")
     print(
-        f"  - by/baybo (current HTML, from {BAYBO_CURRENT_VALID_FROM}):  {len(baybo_curr)} versions"
+        f"  - by/baybo (current HTML, source dates):  {len(baybo_curr)} versions"
     )
     print(
         f"  - by-passau/stpls (PDF):                   {len(stpls)} versions (skipped {stpls_ab} Amtsblatt hits)"

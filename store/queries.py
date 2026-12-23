@@ -186,9 +186,10 @@ class CitationCheckResult(TypedDict):
     as_of: date
     valid_on_date: bool | None
     version: VersionRecord | None
-    changed_after: bool
+    changed_after: bool | None
     later_versions: list[VersionRecord]
     claim_support_assessment: Literal["not_assessed"]
+    coverage_status: Literal["missing_version", "unverified_date", "verified_date"]
 
 
 class DenseSearchUnavailableError(RuntimeError):
@@ -567,6 +568,32 @@ def _passage_coverage(
             [*cte_params, MODEL_ID, *params],
         ).fetchone()
     return int(eligible), int(embedded)
+
+
+def temporal_coverage_gaps(as_of: date, place: str | None, level: str | None) -> list[dict]:
+    """Report bracketed gaps in stored provision versions, not legal repeal."""
+    _validate_level(level)
+    cte, params = _place_scope_sql(place)
+    filters = []
+    if place is not None:
+        filters.append("l.place_id IN (SELECT id FROM place_scope)")
+    if level is not None:
+        filters.append("l.level = %s")
+        params.append(level)
+    with psycopg.connect(database_conninfo(), row_factory=dict_row) as connection:
+        rows = connection.execute(
+            f"""{cte}
+            SELECT l.id AS law_id, count(*) AS provisions_with_gaps
+            FROM provisions p JOIN laws l ON l.id = p.law_id
+            WHERE {" AND ".join(filters) + " AND " if filters else ""}
+              EXISTS (SELECT 1 FROM provision_versions v WHERE v.provision_id=p.id AND v.valid_to < %s)
+              AND EXISTS (SELECT 1 FROM provision_versions v WHERE v.provision_id=p.id AND v.valid_from > %s)
+              AND NOT EXISTS (SELECT 1 FROM provision_versions v WHERE v.provision_id=p.id
+                              AND v.valid_from <= %s AND (v.valid_to IS NULL OR v.valid_to >= %s))
+            GROUP BY l.id ORDER BY l.id""",
+            [*params, as_of, as_of, as_of, as_of],
+        ).fetchall()
+    return [dict(row) for row in rows]
 
 
 def search_law_dense(
@@ -1609,9 +1636,13 @@ def check_citation(
     return {
         "provision_id": provision_id,
         "as_of": effective_date,
-        "valid_on_date": None if version and not version["effective_date_verified"] else version is not None,
+        # An absent corpus version is not evidence that the law was invalid.
+        "valid_on_date": True if version and version["effective_date_verified"] else None,
+        "coverage_status": "missing_version" if version is None else (
+            "verified_date" if version["effective_date_verified"] else "unverified_date"
+        ),
         "version": version,
-        "changed_after": version is not None and bool(later_versions),
+        "changed_after": bool(later_versions) if version is not None else None,
         "later_versions": later_versions,
         "claim_support_assessment": "not_assessed",
     }

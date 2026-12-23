@@ -112,6 +112,9 @@ def search_law(
             level=level,
             **options,
         )
+        coverage_gaps = queries.temporal_coverage_gaps(
+            effective_date, _normalize_place_id(place_id), level
+        )
         results = details["results"]
         elapsed = time.perf_counter() - started_at
         print(
@@ -158,6 +161,8 @@ def search_law(
     notice = details["notice"]
     if not results:
         notice = ((notice or "") + " No matching passages were returned; this does not establish that no applicable law exists. Try another search or consult authoritative sources.").strip()
+    if coverage_gaps:
+        notice = ((notice or "") + " Some laws have gaps between stored provision versions on this date; absence of a passage is not proof of repeal or invalidity.").strip()
     if any(not result["effective_date_verified"] for result in results):
         notice = ((notice or "") + " Some commencement dates are unverified. "
                   "Do not infer applicability from these stored dates.").strip()
@@ -165,6 +170,7 @@ def search_law(
         "as_of": effective_date.isoformat(),
         "place_id": _normalize_place_id(place_id),
         "retrieval_mode": retrieval_mode,
+        "temporal_coverage_gaps": coverage_gaps,
         "results": [_serialize_result(result) for result in results],
         "retrieval_status": details["dense_status"],
         "notice": notice,
@@ -250,7 +256,7 @@ def applicable_law(topic: str, place_id: str, as_of: str, limit: int = 10) -> di
 
 @mcp.tool()
 def check_citation(claim: str, citation: str, as_of: str) -> dict[str, object]:
-    """Check whether a cited provision has a stored version for YYYY-MM-DD and whether later versions exist. Null validity means commencement is unverified. This does not assess whether the provision supports the claim; retrieve and review the full text and exceptions."""
+    """Check stored version coverage and later versions on YYYY-MM-DD. Null validity means the version is missing or its date is unverified; coverage_status distinguishes them. Missing corpus evidence does not establish invalidity. This does not assess whether the provision supports the claim; retrieve and review the full text and exceptions."""
     if not claim.strip() or len(claim) > 2000:
         raise ValueError("claim must be nonempty and at most 2000 characters.")
     return queries.check_citation(
