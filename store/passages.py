@@ -10,6 +10,8 @@ _PARAGRAPH_MARKER = re.compile(
     re.IGNORECASE,
 )
 _ITEM_MARKER = re.compile(r"(?<!\w)(?P<number>\d{1,2})\.\s+(?=[A-ZÄÖÜ(])")
+_COMPACT_ITEM_MARKER = re.compile(r"(?<!\w)(?P<number>\d{1,2})\.\s*(?=[^\W\d_])")
+_MONTH = re.compile(r"(?:Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember)\b", re.IGNORECASE)
 
 
 class Passage(TypedDict):
@@ -60,7 +62,7 @@ def build_passages(
         paragraph_label = (
             f"Abs. {paragraph_number.casefold()}" if paragraph_number else None
         )
-        item_matches = list(_ITEM_MARKER.finditer(segment))
+        item_matches = [m for m in _ITEM_MARKER.finditer(segment) if not _MONTH.match(segment[m.end():])]
         if item_matches:
             numbers = [int(match.group("number")) for match in item_matches]
             numbered_sequence = (
@@ -73,19 +75,37 @@ def build_passages(
             if not numbered_sequence and not has_list_intro:
                 item_matches = []
         if not item_matches:
+            # Some official PDFs concatenate list markers and their text ("1.folgende").
+            # Restrict the fallback to an explicit list introduction and a sequence.
+            compact = list(_COMPACT_ITEM_MARKER.finditer(segment))
+            first = next((i for i, m in enumerate(compact)
+                          if m.group("number") == "1"
+                          and re.search(r"\bsind\s*$", segment[:m.start()], re.IGNORECASE)
+                          and re.match(r"folgende\b", segment[m.end():], re.IGNORECASE)), None)
+            if first is not None:
+                numbered = []
+                for match in compact[first:]:
+                    if _MONTH.match(segment[match.end():]):
+                        continue
+                    if int(match.group("number")) == len(numbered) + 1:
+                        numbered.append(match)
+                if len(numbered) > 1:
+                    item_matches = numbered
+        if not item_matches:
             parts = [(None, segment)]
         else:
             parts = []
             prefix_end = item_matches[0].start()
+            intro = segment[:prefix_end].strip()
             if prefix_end:
-                parts.append((None, segment[:prefix_end].strip()))
+                parts.append((None, intro))
             for index, match in enumerate(item_matches):
                 end = (
                     item_matches[index + 1].start()
                     if index + 1 < len(item_matches)
                     else len(segment)
                 )
-                parts.append((match.group("number"), segment[match.start() : end].strip()))
+                parts.append((match.group("number"), f"{intro} {segment[match.start() : end].strip()}".strip()))
 
         for item_number, passage_text in parts:
             if not passage_text:
