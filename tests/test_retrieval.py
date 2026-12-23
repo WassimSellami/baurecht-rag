@@ -57,6 +57,34 @@ def test_no_expansion_for_permit_expiration():
     assert not queries._permit_phrase("Wann erlischt meine Baugenehmigung?")
 
 
+def test_heuristic_filter_can_be_disabled_for_experiments():
+    candidate = {"chunk_id": "a", "law_id": "state", "article_number": "1",
+                 "title": None, "text": "unrelated", "rank": 0.1}
+    trace = {}
+    assert queries._rerank_candidates("completely different", [candidate], 5, trace=trace) == []
+    assert trace["rerank"]["a"]["decision"] == "below threshold"
+    assert queries._rerank_candidates("completely different", [candidate], 5,
+                                      disabled_features=frozenset({"filter"}))
+
+
+def test_plain_hybrid_skips_graph_and_reranker():
+    candidate = {"chunk_id": "a", "law_id": "state", "article_number": "1",
+                 "title": None, "text": "unrelated", "rank": 0.1}
+    with (
+        patch.object(queries, "_passage_coverage", return_value=(1, 1)),
+        patch.object(queries, "_search_exact_citation", return_value=None),
+        patch.object(queries, "search_law", return_value=[candidate]),
+        patch.object(queries, "search_law_dense", return_value=[candidate]),
+        patch.object(queries, "_expand_graph_candidates") as graph,
+        patch.object(queries, "_rerank_candidates") as rerank,
+    ):
+        result = queries.search_law_hybrid_detailed("different query", use_graph=False, use_reranker=False)
+    graph.assert_not_called()
+    rerank.assert_not_called()
+    assert result["results"][0]["chunk_id"] == "a"
+    assert result["results"][0]["rank"] == 2 / (queries._RRF_K + 1)
+
+
 def test_wrong_law_marker_cannot_resolve_to_an_article():
     with pytest.raises(ValueError, match="marker"):
         queries._search_exact_citation("§ 57 BayBO", queries.date(2026, 4, 2), None, None, 5)

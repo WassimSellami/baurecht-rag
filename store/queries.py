@@ -989,7 +989,13 @@ def _rerank_candidates(
     as_of: date | None = None,
     event_period: tuple[date, date] | None = None,
     trace: dict | None = None,
+    disabled_features: frozenset[str] = frozenset(),
 ) -> list[SearchResult]:
+    unknown_features = disabled_features - {
+        "coverage", "bm25", "dense", "transition_bonus", "heading_bonus", "filter"
+    }
+    if unknown_features:
+        raise ValueError(f"Unknown reranking features: {sorted(unknown_features)}")
     if not candidates:
         return []
     terms = _relevance_terms(query)
@@ -1016,7 +1022,9 @@ def _rerank_candidates(
             else 0.0
         )
         relevance_score = (
-            0.55 * coverage + 0.25 * normalized_bm25 + 0.20 * dense_similarity
+            (0 if "coverage" in disabled_features else 0.55 * coverage)
+            + (0 if "bm25" in disabled_features else 0.25 * normalized_bm25)
+            + (0 if "dense" in disabled_features else 0.20 * dense_similarity)
         )
         lexical_relevant = (
             matched >= (2 if len(terms) > 2 else 1)
@@ -1040,7 +1048,7 @@ def _rerank_candidates(
             transition_relevant = bool(
                 mentions_named_rule and has_transition_language
             )
-        if transition_relevant:
+        if transition_relevant and "transition_bonus" not in disabled_features:
             relevance_score += 0.6
             transition_chunks.add(candidate["chunk_id"])
         # A mention in a condition (including negation) is not a subject heading.
@@ -1048,17 +1056,26 @@ def _rerank_candidates(
             rf"^(?:Art\.|§)\s*\d+[a-z]?\s+{re.escape(phrase)}\b",
             candidate["text"], re.IGNORECASE,
         ))
-        if phrase_match:
+        if phrase_match and "heading_bonus" not in disabled_features:
             relevance_score += 0.55
         relevant = (
-            phrase_match or lexical_relevant or dense_similarity >= 0.68 or transition_relevant
+            "filter" in disabled_features or phrase_match or lexical_relevant
+            or dense_similarity >= 0.68 or transition_relevant
         )
         reranked.append((relevance_score, candidate, relevant))
         if trace is not None:
             trace.setdefault("rerank", {})[candidate["chunk_id"]] = {
                 "score": relevance_score, "matched": sorted(terms & passage_terms),
                 "coverage": coverage, "dense": dense_similarity, "bm25": normalized_bm25,
-                "phrase_match": phrase_match,
+                "bm25_raw": bm25_scores.get(candidate["chunk_id"], 0.0),
+                "fusion_score": candidate.get("_fusion_score", 0.0),
+                "phrase_match": phrase_match, "transition_relevant": transition_relevant,
+                "lexical_relevant": lexical_relevant,
+                "thresholds": {"minimum_matches": 2 if len(terms) > 2 else 1,
+                               "coverage": 0.15, "dense": 0.68},
+                "bonuses": {"heading": 0.55 if phrase_match and "heading_bonus" not in disabled_features else 0,
+                            "transition": 0.6 if transition_relevant and "transition_bonus" not in disabled_features else 0},
+                "disabled_features": sorted(disabled_features),
                 "decision": "below threshold" if not relevant else "outside limit",
             }
 
@@ -1189,6 +1206,10 @@ def search_law_hybrid_detailed(
     limit: int = 5,
     event_period: tuple[date, date] | None = None,
     trace: dict | None = None,
+    *,
+    use_graph: bool = True,
+    use_reranker: bool = True,
+    disabled_rerank_features: frozenset[str] = frozenset(),
 ) -> HybridSearchDetails:
     """Fuse keyword and BGE-M3 passage rankings, expand, and relevance-rerank."""
     started = perf_counter()
@@ -1323,7 +1344,7 @@ def search_law_hybrid_detailed(
         level,
         limit=expansion_limit,
         include_incoming=temporal_applicability,
-    )
+    ) if use_graph else []
 
     candidates: dict[str, SearchResult] = {}
     query_citations = (
@@ -1358,15 +1379,23 @@ def search_law_hybrid_detailed(
         trace.update(fused=[(r["chunk_id"], fusion_scores[r["chunk_id"]]) for r in direct],
                      seeds=list(expansion_seeds), graph=[r["chunk_id"] for r in expanded],
                      temporal=temporal_applicability, graph_seconds=before_rerank - before_graph)
-    results = _rerank_candidates(
-        query,
-        list(candidates.values()),
-        limit,
-        comparison_queries=comparison_queries,
-        as_of=effective_date,
-        event_period=event_period,
-        trace=trace,
-    )
+    if use_reranker:
+        results = _rerank_candidates(
+            query,
+            list(candidates.values()),
+            limit,
+            comparison_queries=comparison_queries,
+            as_of=effective_date,
+            event_period=event_period,
+            trace=trace,
+            disabled_features=disabled_rerank_features,
+        )
+    else:
+        results = []
+        for candidate in list(candidates.values())[:limit]:
+            clean = {key: value for key, value in candidate.items() if not key.startswith("_")}
+            clean["rank"] = fusion_scores[candidate["chunk_id"]]
+            results.append(SearchResult(**clean))
     if trace is not None:
         trace.update(final=[r["chunk_id"] for r in results], rerank_seconds=perf_counter()-before_rerank,
                      total_seconds=perf_counter()-started)
