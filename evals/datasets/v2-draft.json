@@ -1,0 +1,506 @@
+[
+  {
+    "id": "v2-001",
+    "question": "Welche Abstandsflächen muss ich vor einer Außenwand einhalten?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "abstand",
+    "required_evidence": [
+      [
+        "by/baybo/art-6"
+      ]
+    ],
+    "label_status": "draft_source_checked",
+    "split": "development"
+  },
+  {
+    "id": "v2-002",
+    "question": "Welche Anforderungen gelten für die Begrünung unbebauter Grundstücksflächen?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "grundstueck",
+    "required_evidence": [
+      [
+        "by/baybo/art-7"
+      ]
+    ],
+    "label_status": "draft_source_checked",
+    "split": "development"
+  },
+  {
+    "id": "v2-003",
+    "question": "Muss die Feuerwehr mein Grundstück mit Fahrzeugen erreichen können?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "brandschutz",
+    "required_evidence": [
+      [
+        "by/baybo/art-5"
+      ]
+    ],
+    "label_status": "draft_source_checked",
+    "split": "development"
+  },
+  {
+    "id": "v2-004",
+    "question": "Welche allgemeinen Brandschutzanforderungen gelten für ein Gebäude?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "brandschutz",
+    "required_evidence": [
+      [
+        "by/baybo/art-12"
+      ]
+    ],
+    "label_status": "draft_source_checked",
+    "split": "development"
+  },
+  {
+    "id": "v2-005",
+    "question": "Welche Vorgaben zur Standsicherheit muss mein Haus erfüllen?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "sicherheit",
+    "required_evidence": [
+      [
+        "by/baybo/art-10"
+      ]
+    ],
+    "label_status": "draft_source_checked",
+    "split": "development"
+  },
+  {
+    "id": "v2-006",
+    "question": "Welche Regeln gelten für Schutz vor Feuchtigkeit in Gebäuden?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "sicherheit",
+    "required_evidence": [
+      [
+        "by/baybo/art-11"
+      ]
+    ],
+    "label_status": "draft_source_checked",
+    "split": "development"
+  },
+  {
+    "id": "v2-007",
+    "question": "Welche Anforderungen gelten an die Verkehrssicherheit von Gebäuden?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "sicherheit",
+    "required_evidence": [
+      [
+        "by/baybo/art-14"
+      ]
+    ],
+    "label_status": "draft_source_checked",
+    "split": "development"
+  },
+  {
+    "id": "v2-008",
+    "question": "Was verlangt die Bauordnung bezüglich Wärme- und Schallschutz?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "sicherheit",
+    "required_evidence": [
+      [
+        "by/baybo/art-13"
+      ]
+    ],
+    "label_status": "draft_source_checked",
+    "split": "development"
+  },
+  {
+    "id": "v2-009",
+    "question": "Welche Brandschutzregeln gelten für tragende Wände und Stützen?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "brandschutz",
+    "required_evidence": [
+      [
+        "by/baybo/art-25"
+      ]
+    ],
+    "label_status": "draft_source_checked",
+    "split": "development"
+  },
+  {
+    "id": "v2-010",
+    "question": "Welche Anforderungen muss eine Brandwand erfüllen?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "brandschutz",
+    "required_evidence": [
+      [
+        "by/baybo/art-28"
+      ]
+    ],
+    "label_status": "draft_source_checked",
+    "split": "development"
+  },
+  {
+    "id": "v2-011",
+    "question": "Was muss das Dach gegen Flugfeuer aushalten?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "brandschutz",
+    "required_evidence": [
+      [
+        "by/baybo/art-30"
+      ]
+    ],
+    "label_status": "draft_source_checked",
+    "split": "development"
+  },
+  {
+    "id": "v2-012",
+    "question": "Wie viele Rettungswege müssen Wohnungen grundsätzlich haben?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "brandschutz",
+    "required_evidence": [
+      [
+        "by/baybo/art-31"
+      ]
+    ],
+    "label_status": "draft_source_checked",
+    "split": "development"
+  },
+  {
+    "id": "v2-013",
+    "question": "Welche Regeln gelten für die Treppe zu einem Obergeschoss?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "gebaeude",
+    "required_evidence": [
+      [
+        "by/baybo/art-32"
+      ]
+    ],
+    "label_status": "draft_source_checked",
+    "split": "development"
+  },
+  {
+    "id": "v2-014",
+    "question": "Wann braucht eine notwendige Treppe einen eigenen Treppenraum?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "gebaeude",
+    "required_evidence": [
+      [
+        "by/baybo/art-33"
+      ]
+    ],
+    "label_status": "draft_source_checked",
+    "split": "development"
+  },
+  {
+    "id": "v2-015",
+    "question": "Welche Anforderungen gelten für notwendige Flure als Rettungswege?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "brandschutz",
+    "required_evidence": [
+      [
+        "by/baybo/art-34"
+      ]
+    ],
+    "label_status": "draft_source_checked",
+    "split": "development"
+  },
+  {
+    "id": "v2-016",
+    "question": "Wann muss eine Fläche gegen Absturz gesichert werden?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "sicherheit",
+    "required_evidence": [
+      [
+        "by/baybo/art-36"
+      ]
+    ],
+    "label_status": "draft_source_checked",
+    "split": "development"
+  },
+  {
+    "id": "v2-017",
+    "question": "Welche brandschutzrechtlichen Anforderungen gelten für Aufzüge?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "brandschutz",
+    "required_evidence": [
+      [
+        "by/baybo/art-37"
+      ]
+    ],
+    "label_status": "draft_source_checked",
+    "split": "development"
+  },
+  {
+    "id": "v2-018",
+    "question": "Darf ich ein fensterloses Bad einbauen?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "gebaeude",
+    "required_evidence": [
+      [
+        "by/baybo/art-42"
+      ]
+    ],
+    "label_status": "draft_source_checked",
+    "split": "development"
+  },
+  {
+    "id": "v2-019",
+    "question": "Welche Raumhöhe ist für Aufenthaltsräume vorgeschrieben?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "gebaeude",
+    "required_evidence": [
+      [
+        "by/baybo/art-45"
+      ]
+    ],
+    "label_status": "draft_source_checked",
+    "split": "development"
+  },
+  {
+    "id": "v2-020",
+    "question": "Wann sind Blitzschutzanlagen für Gebäude erforderlich?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "sicherheit",
+    "required_evidence": [
+      [
+        "by/baybo/art-44"
+      ]
+    ],
+    "label_status": "draft_source_checked",
+    "split": "development"
+  },
+  {
+    "id": "v2-021",
+    "question": "Welche Arten von Nutzungen sind in einem reinen Wohngebiet zulässig?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "baugebiet",
+    "required_evidence": [
+      [
+        "de/baunvo/sec-3"
+      ]
+    ],
+    "label_status": "draft_source_checked",
+    "split": "development"
+  },
+  {
+    "id": "v2-022",
+    "question": "Sind Läden in einem allgemeinen Wohngebiet zulässig?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "baugebiet",
+    "required_evidence": [
+      [
+        "de/baunvo/sec-4"
+      ]
+    ],
+    "label_status": "draft_source_checked",
+    "split": "development"
+  },
+  {
+    "id": "v2-023",
+    "question": "Darf in einem Mischgebiet ein nicht wesentlich störender Betrieb angesiedelt werden?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "baugebiet",
+    "required_evidence": [
+      [
+        "de/baunvo/sec-6"
+      ]
+    ],
+    "label_status": "draft_source_checked",
+    "split": "development"
+  },
+  {
+    "id": "v2-024",
+    "question": "Welchen Nutzungen dient ein Gewerbegebiet?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "baugebiet",
+    "required_evidence": [
+      [
+        "de/baunvo/sec-8"
+      ]
+    ],
+    "label_status": "draft_source_checked",
+    "split": "development"
+  },
+  {
+    "id": "v2-025",
+    "question": "Was ist in einem Industriegebiet grundsätzlich vorgesehen?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "baugebiet",
+    "required_evidence": [
+      [
+        "de/baunvo/sec-9"
+      ]
+    ],
+    "label_status": "draft_source_checked",
+    "split": "development"
+  },
+  {
+    "id": "v2-026",
+    "question": "Welche Vorschriften gelten für Stellplätze und Garagen in Baugebieten?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "stellplatz",
+    "required_evidence": [
+      [
+        "de/baunvo/sec-12"
+      ]
+    ],
+    "label_status": "draft_source_checked",
+    "split": "development"
+  },
+  {
+    "id": "v2-027",
+    "question": "Was sagt die Baunutzungsverordnung über Nebenanlagen?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "baugebiet",
+    "required_evidence": [
+      [
+        "de/baunvo/sec-14"
+      ]
+    ],
+    "label_status": "draft_source_checked",
+    "split": "development"
+  },
+  {
+    "id": "v2-028",
+    "question": "Was bedeutet die Grundflächenzahl für mein Grundstück?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "planung",
+    "required_evidence": [
+      [
+        "de/baunvo/sec-19"
+      ]
+    ],
+    "label_status": "draft_source_checked",
+    "split": "development"
+  },
+  {
+    "id": "v2-029",
+    "question": "Was ist der Unterschied zwischen offener und geschlossener Bauweise?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "planung",
+    "required_evidence": [
+      [
+        "de/baunvo/sec-22"
+      ]
+    ],
+    "label_status": "draft_source_checked",
+    "split": "development"
+  },
+  {
+    "id": "v2-030",
+    "question": "Wie werden überbaubare Grundstücksflächen durch Baugrenzen bestimmt?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "planung",
+    "required_evidence": [
+      [
+        "de/baunvo/sec-23"
+      ]
+    ],
+    "label_status": "draft_source_checked",
+    "split": "development"
+  },
+  {
+    "id": "v2-031",
+    "question": "Welche Anforderungen gelten für Außenwände gegen Brandausbreitung?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "brandschutz",
+    "required_evidence": [
+      [
+        "by/baybo/art-26"
+      ]
+    ],
+    "label_status": "draft_source_checked",
+    "split": "held_out"
+  },
+  {
+    "id": "v2-032",
+    "question": "Was muss ich bei der Lüftungsanlage hinsichtlich Brandsicherheit beachten?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "gebaeude",
+    "required_evidence": [
+      [
+        "by/baybo/art-39"
+      ]
+    ],
+    "label_status": "draft_source_checked",
+    "split": "held_out"
+  },
+  {
+    "id": "v2-033",
+    "question": "Für welche Bauprodukte ist ein Verwendbarkeitsnachweis vorgesehen?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "bauprodukte",
+    "required_evidence": [
+      [
+        "by/baybo/art-17"
+      ]
+    ],
+    "label_status": "draft_source_checked",
+    "split": "held_out"
+  },
+  {
+    "id": "v2-034",
+    "question": "Welche Festsetzungen gibt es zur Höhe baulicher Anlagen?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "planung",
+    "required_evidence": [
+      [
+        "de/baunvo/sec-18"
+      ]
+    ],
+    "label_status": "draft_source_checked",
+    "split": "held_out"
+  },
+  {
+    "id": "v2-035",
+    "question": "Dürfen freiberuflich Tätige Räume in Wohngebieten nutzen?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "baugebiet",
+    "required_evidence": [
+      [
+        "de/baunvo/sec-13"
+      ]
+    ],
+    "label_status": "draft_source_checked",
+    "split": "held_out"
+  },
+  {
+    "id": "v2-036",
+    "question": "Was regelt die Bauordnung zu örtlichen Bauvorschriften der Gemeinden?",
+    "as_of": "2026-04-02",
+    "place": "de-by-passau",
+    "category": "gemeinde",
+    "required_evidence": [
+      [
+        "by/baybo/art-81"
+      ]
+    ],
+    "label_status": "draft_source_checked",
+    "split": "held_out"
+  }
+]
