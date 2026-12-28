@@ -374,6 +374,110 @@
       },
       "rights_basis": "https://www.gesetze-im-internet.de/",
       "extraction_method": "federal-update-rss"
+    },
+    {
+      "target": "by/baybo",
+      "url": "https://www.gesetze-bayern.de/Content/Document/BayBO/true",
+      "rights": {},
+      "rights_basis": "https://www.gesetze-bayern.de/Content/Document/Nutzungshinweise",
+      "extraction_method": "bayern-recht-html",
+      "source_abbreviation": "BayBO"
+    },
+    {
+      "target": "by/bauvorlv",
+      "url": "https://www.gesetze-bayern.de/Content/Document/BayBauVorlV2008/true",
+      "rights": {},
+      "rights_basis": "https://www.gesetze-bayern.de/Content/Document/Nutzungshinweise",
+      "extraction_method": "bayern-recht-html",
+      "source_abbreviation": "BauVorlV"
+    },
+    {
+      "target": "by/gastellv",
+      "url": "https://www.gesetze-bayern.de/Content/Document/BayGaV/true",
+      "rights": {},
+      "rights_basis": "https://www.gesetze-bayern.de/Content/Document/Nutzungshinweise",
+      "extraction_method": "bayern-recht-html",
+      "source_abbreviation": "GaStellV"
+    },
+    {
+      "target": "by/feuv",
+      "url": "https://www.gesetze-bayern.de/Content/Document/BayFeuV2008/true",
+      "rights": {},
+      "rights_basis": "https://www.gesetze-bayern.de/Content/Document/Nutzungshinweise",
+      "extraction_method": "bayern-recht-html",
+      "source_abbreviation": "FeuV"
+    },
+    {
+      "target": "by/vstaettv",
+      "url": "https://www.gesetze-bayern.de/Content/Document/BayVStaettV/true",
+      "rights": {},
+      "rights_basis": "https://www.gesetze-bayern.de/Content/Document/Nutzungshinweise",
+      "extraction_method": "bayern-recht-html",
+      "source_abbreviation": "VSt?ttV"
+    },
+    {
+      "target": "by/vkv",
+      "url": "https://www.gesetze-bayern.de/Content/Document/BayVkV/true",
+      "rights": {},
+      "rights_basis": "https://www.gesetze-bayern.de/Content/Document/Nutzungshinweise",
+      "extraction_method": "bayern-recht-html",
+      "source_abbreviation": "BayVkV"
+    },
+    {
+      "target": "by/baydschg",
+      "url": "https://www.gesetze-bayern.de/Content/Document/BayDSchG/true",
+      "rights": {},
+      "rights_basis": "https://www.gesetze-bayern.de/Content/Document/Nutzungshinweise",
+      "extraction_method": "bayern-recht-html",
+      "source_abbreviation": "BayDSchG"
+    },
+    {
+      "target": "by/baynatschg",
+      "url": "https://www.gesetze-bayern.de/Content/Document/BayNatSchG/true",
+      "rights": {},
+      "rights_basis": "https://www.gesetze-bayern.de/Content/Document/Nutzungshinweise",
+      "extraction_method": "bayern-recht-html",
+      "source_abbreviation": "BayNatSchG"
+    },
+    {
+      "target": "by/baywg",
+      "url": "https://www.gesetze-bayern.de/Content/Document/BayWG/true",
+      "rights": {},
+      "rights_basis": "https://www.gesetze-bayern.de/Content/Document/Nutzungshinweise",
+      "extraction_method": "bayern-recht-html",
+      "source_abbreviation": "BayWG"
+    },
+    {
+      "target": "by/baylplg",
+      "url": "https://www.gesetze-bayern.de/Content/Document/BayLplG/true",
+      "rights": {},
+      "rights_basis": "https://www.gesetze-bayern.de/Content/Document/Nutzungshinweise",
+      "extraction_method": "bayern-recht-html",
+      "source_abbreviation": "BayLplG"
+    },
+    {
+      "target": "by/baystrwg",
+      "url": "https://www.gesetze-bayern.de/Content/Document/BayStrWG/true",
+      "rights": {},
+      "rights_basis": "https://www.gesetze-bayern.de/Content/Document/Nutzungshinweise",
+      "extraction_method": "bayern-recht-html",
+      "source_abbreviation": "BayStrWG"
+    },
+    {
+      "target": "by/bayvwvfg",
+      "url": "https://www.gesetze-bayern.de/Content/Document/BayVwVfG/true",
+      "rights": {},
+      "rights_basis": "https://www.gesetze-bayern.de/Content/Document/Nutzungshinweise",
+      "extraction_method": "bayern-recht-html",
+      "source_abbreviation": "BayVwVfG"
+    },
+    {
+      "target": "by/baytb",
+      "url": "https://www.gesetze-bayern.de/Content/Document/BayVV_2132_3_B_15282/true",
+      "rights": {},
+      "rights_basis": "https://www.gesetze-bayern.de/Content/Document/Nutzungshinweise",
+      "extraction_method": "bayern-recht-html",
+      "source_abbreviation": "BayTB"
     }
   ]
 }

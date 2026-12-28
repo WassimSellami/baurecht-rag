@@ -64,6 +64,18 @@ _CITATION_MENTION_RE = re.compile(
 _CITATION_LAW_IDS = {
     **{name.casefold(): f"de/{name.lower()}" for name in FEDERAL},
     "baybo": "by/baybo",
+    "bauvorlv": "by/bauvorlv",
+    "gastellv": "by/gastellv",
+    "feuv": "by/feuv",
+    "vstättv": "by/vstaettv",
+    "vkv": "by/vkv",
+    "bayvkv": "by/vkv",
+    "baydschg": "by/baydschg",
+    "baynatschg": "by/baynatschg",
+    "baywg": "by/baywg",
+    "baylplg": "by/baylplg",
+    "baystrwg": "by/baystrwg",
+    "bayvwvfg": "by/bayvwvfg",
     "baunvo": "de/baunvo",
     "stpls": "by-passau/stpls",
     "stellplatzsatzung": "by-passau/stpls",
@@ -687,7 +699,9 @@ def citation_law_id(match: re.Match[str]) -> str:
     law_name = (match.group("law_before") or match.group("law_after")).casefold()
     kind = match.group("kind_before") or match.group("kind_after")
     law_id = _CITATION_LAW_IDS[law_name]
-    if (kind.casefold() == "art.") != (law_id == "by/baybo"):
+    article_laws = {"by/baybo", "by/baydschg", "by/baynatschg", "by/baywg",
+                    "by/baylplg", "by/baystrwg", "by/bayvwvfg"}
+    if (kind.casefold() == "art.") != (law_id in article_laws):
         raise ValueError("Citation marker does not match the law.")
     return law_id
 

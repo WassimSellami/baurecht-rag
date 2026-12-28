@@ -20,6 +20,11 @@ class ToolTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             server._provision_id("BayBO Art. 57 Abs. 1")
 
+    def test_bavarian_instrument_citation_uses_section_number(self):
+        with patch.object(server.queries, "get_norm_record", return_value=None) as lookup:
+            server.get_norm("FeuV § 1", "2026-01-01")
+        lookup.assert_called_once_with("by/feuv/sec-1", server._parse_effective_date("2026-01-01"))
+
     def test_citation_check_does_not_claim_semantic_support(self):
         with patch.object(
             server.queries,

@@ -84,7 +84,8 @@ their rights and source URLs are reviewed and registered.
 `python -m ingest.registry --dry-run` lists the 15 federal, 13 Bavarian and 11
 Passau coverage targets, their collection boundaries and configured sources.
 An unconfigured target is a known inventory gap, not a finding that its law is
-unavailable. The initial registry configures only the BauNVO XML source; no new
+unavailable. The registry includes federal sources and Bavarian source candidates;
+the Bavarian candidates have unknown rights and are not yet importable. No new
 target or source is enrolled from a citation. Source entries in
 `ingest/sources.json` are deliberate operator configuration. Record a verifiable
 rights basis and separate decisions for acquisition, retention, public display and
@@ -99,6 +100,15 @@ unavailable or rights-blocked sources independently; redirects and unrelated
 citations are not followed. Originals are shared by content hash, but each source
 URL retains its own provenance. The monitor reports changes for review; it does
 not establish commencement dates or publish updates automatically.
+
+`python -m ingest.bavarian --dry-run` reports the Bavarian source candidates and
+their rights gaps. An operator may inspect an approved local HTML original with
+`--target by/feuv --source-url URL --html PATH --registry PATH`. After rights
+review, use `--apply` with those arguments to archive and index supported
+provisions. The source's displayed version date is retained as unverified, not
+as proof of commencement. Unsupported structures and annexes are reported as
+gaps; third-party annex rights and promulgations still require review. Changed
+versions that conflict with an existing version require separate review.
 
 To acquire the current BauNVO XML, use the separate `--baunvo` workflow. Supply
 the start date you have reviewed against the relevant enactment; the consolidated
