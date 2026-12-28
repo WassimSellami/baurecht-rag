@@ -243,6 +243,8 @@ def test_apply_catalog_archives_a_plan_once(monkeypatch):
     assert all(record.plan_id == "PA-44" for records, _ in calls for record in records)
     assert all(kwargs["document"] == archived for _, kwargs in calls)
     assert connection.evidence == []
+    assert connection.documents[("PA-44", "map-v1")][-1] == "map-id"
+    assert connection.documents[("PA-44", "annex-v1")][-1] == "annex-id"
 
 
 def test_apply_catalog_updates_map_status_after_rights_review():
@@ -268,7 +270,7 @@ def test_apply_catalog_updates_map_status_after_rights_review():
     )
 
     assert connection.plans["PA-49"][-2:] == (map_url, "available")
-    assert connection.documents[("PA-49", "map")][-1] == "permitted"
+    assert connection.documents[("PA-49", "map")][-2:] == ("permitted", None)
 
 
 def test_acquire_documents_isolates_incomplete_annex_from_other_plans(monkeypatch, tmp_path):

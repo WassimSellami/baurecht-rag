@@ -9,6 +9,9 @@ CREATE TABLE IF NOT EXISTS document_versions (
     UNIQUE (content_hash, source_url, extraction_method)
 );
 
+ALTER TABLE municipal_plan_documents
+    ADD COLUMN IF NOT EXISTS document_version_id TEXT REFERENCES document_versions(id);
+
 CREATE TABLE IF NOT EXISTS provision_document_evidence (
     provision_version_id TEXT NOT NULL REFERENCES provision_versions(version_id),
     document_version_id TEXT NOT NULL REFERENCES document_versions(id),

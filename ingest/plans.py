@@ -316,16 +316,31 @@ def apply_catalog(plans: list[dict], conn, documents: dict | None = None) -> dic
             (plan["plan_id"], *values),
         )
         counts["already_present" if existing else "new"] += 1
+        for document in plan["documents"]:
+            archived = documents.get((law_id, document["url"]))
+            if archived is not None:
+                conn.execute(
+                    """INSERT INTO document_versions
+                    (id, content_hash, source_url, retrieved_at, extraction_method, archive_path)
+                    VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (id) DO UPDATE
+                    SET archive_path = EXCLUDED.archive_path""",
+                    archived,
+                )
         for doc in plan["documents"]:
+            archived = documents.get((law_id, doc["url"]))
             conn.execute(
                 """INSERT INTO municipal_plan_documents
-                (plan_id, document_id, document_type, source_url, required, rights_status)
-                VALUES (%s, %s, %s, %s, %s, %s)
+                (plan_id, document_id, document_type, source_url, required, rights_status,
+                 document_version_id)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT (plan_id, document_id) DO UPDATE
                 SET required = EXCLUDED.required,
-                    rights_status = EXCLUDED.rights_status""",
+                    rights_status = EXCLUDED.rights_status,
+                    document_version_id = COALESCE(
+                        EXCLUDED.document_version_id, municipal_plan_documents.document_version_id
+                    )""",
                 (plan["plan_id"], doc["document_id"], doc["document_type"], doc["url"],
-                 doc["required"], doc["rights_status"]),
+                 doc["required"], doc["rights_status"], archived[0] if archived else None),
             )
         records = []
         for provision in plan["provisions"]:
@@ -339,16 +354,6 @@ def apply_catalog(plans: list[dict], conn, documents: dict | None = None) -> dic
                     sha256_text(provision["text"]), plan["source_url"], plan["plan_id"],
                 )
             )
-        for document in plan["documents"]:
-            archived = documents.get((law_id, document["url"]))
-            if archived is not None:
-                conn.execute(
-                    """INSERT INTO document_versions
-                    (id, content_hash, source_url, retrieved_at, extraction_method, archive_path)
-                    VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (id) DO UPDATE
-                    SET archive_path = EXCLUDED.archive_path""",
-                    archived,
-                )
         if records:
             text_document = documents.get((law_id, plan["source_url"]))
             if text_document is None:
