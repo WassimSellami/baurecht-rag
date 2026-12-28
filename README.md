@@ -117,6 +117,23 @@ indexing and database writes commit together. Unsupported structures, annexes,
 end dates, and other commencement forms remain gaps requiring review. This
 path does not reconstruct amendments or replace overlapping existing versions.
 
+`python -m ingest.passau --dry-run` reports source and rights gaps for all 11
+registered Passau families. For one of the three named statutes, preview an
+approved local consolidation against its matching Amtsblatt source:
+
+```powershell
+python -m ingest.passau --dry-run --target by-passau/stpls --source-url URL --html PATH --promulgation-url URL --promulgation-html PATH --registry ingest/sources.json
+python -m ingest.passau --apply --target by-passau/stpls --source-url URL --html PATH --promulgation-url URL --promulgation-html PATH --registry ingest/sources.json
+```
+
+Both sources need registered acquisition, retention and display rights. This
+initial path accepts simple provision-only HTML whose complete wording matches
+the official notice, including one unambiguous commencement date. It links both
+source documents to each published provision and assigns the law to Passau.
+Catalogue listings, unknown rights, amendments, annexes and unsupported document
+families remain review gaps; no Passau sources currently have approved rights in
+the default registry.
+
 To acquire the current BauNVO XML, use the separate `--baunvo` workflow. Supply
 the start date you have reviewed against the relevant enactment; the consolidated
 XML alone does not establish a commencement date, so imported dates remain marked
