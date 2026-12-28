@@ -328,6 +328,18 @@ def apply_catalog(plans: list[dict], conn, documents: dict | None = None) -> dic
                 )
         for doc in plan["documents"]:
             archived = documents.get((law_id, doc["url"]))
+            existing_document = conn.execute(
+                """SELECT document_type, source_url FROM municipal_plan_documents
+                WHERE plan_id = %s AND document_id = %s""",
+                (plan["plan_id"], doc["document_id"]),
+            ).fetchone()
+            if existing_document is not None and tuple(existing_document) != (
+                doc["document_type"], doc["url"]
+            ):
+                raise ValueError(
+                    f"Existing plan document identity changed: {plan['plan_id']}/"
+                    f"{doc['document_id']}"
+                )
             conn.execute(
                 """INSERT INTO municipal_plan_documents
                 (plan_id, document_id, document_type, source_url, required, rights_status,

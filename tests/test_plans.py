@@ -182,6 +182,9 @@ class CatalogConnection:
     def execute(self, query, params):
         if "SELECT plan_type" in query:
             return CatalogCursor(self.plans.get(params[0]))
+        if "SELECT document_type, source_url" in query:
+            document = self.documents.get((params[0], params[1]))
+            return CatalogCursor(document[:2] if document else None)
         if "INSERT INTO municipal_plans" in query:
             self.plans[params[0]] = tuple(params[1:])
         if "INSERT INTO municipal_plan_documents" in query:
@@ -271,6 +274,27 @@ def test_apply_catalog_updates_map_status_after_rights_review():
 
     assert connection.plans["PA-49"][-2:] == (map_url, "available")
     assert connection.documents[("PA-49", "map")][-2:] == ("permitted", None)
+
+
+def test_apply_catalog_rejects_reused_document_id_for_another_url():
+    text_url = "https://example.org/text.pdf"
+    first = inspect_catalog({"plans": [{
+        "plan_id": "PA-50", "plan_type": "bebauungsplan", "title": "Plan",
+        "source_url": text_url,
+        "documents": [{"document_id": "map", "document_type": "map",
+                       "url": "https://example.org/map-a.pdf"}],
+    }]}, [])[0]
+    changed = inspect_catalog({"plans": [{
+        "plan_id": "PA-50", "plan_type": "bebauungsplan", "title": "Plan",
+        "source_url": text_url,
+        "documents": [{"document_id": "map", "document_type": "map",
+                       "url": "https://example.org/map-b.pdf"}],
+    }]}, [])[0]
+    connection = CatalogConnection()
+    plan_ingest.apply_catalog([first], connection)
+
+    with pytest.raises(ValueError, match="Existing plan document identity changed"):
+        plan_ingest.apply_catalog([changed], connection)
 
 
 def test_acquire_documents_isolates_incomplete_annex_from_other_plans(monkeypatch, tmp_path):
