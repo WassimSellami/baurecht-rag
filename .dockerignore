@@ -34,6 +34,7 @@ data
 *.sql
 !store/schema.sql
 !store/seed_places_and_laws.sql
+!store/provenance.sql
 *.sql.gz
 *.sql.bz2
 *.sql.xz

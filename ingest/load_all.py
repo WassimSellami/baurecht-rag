@@ -461,12 +461,13 @@ def load_passau_statute(
 # ---------------------------------------------------------------------------
 # Database writer
 # ---------------------------------------------------------------------------
-def apply_to_db(records: list[VersionRecord], database_url: str, markers: list[tuple[str, str, str, str]] = ()) -> Counter:
+def apply_to_db(records: list[VersionRecord], database_url: str, markers: list[tuple[str, str, str, str]] = (), document: tuple | None = None) -> Counter:
     import psycopg
 
     counts: Counter = Counter()
     with psycopg.connect(database_url) as conn:
-        conn.execute("""CREATE TABLE IF NOT EXISTS historical_provision_markers (
+        if conn.execute("SELECT to_regclass('public.historical_provision_markers')").fetchone()[0] is None:
+            conn.execute("""CREATE TABLE IF NOT EXISTS historical_provision_markers (
             source_version TEXT NOT NULL,
             article_number TEXT NOT NULL,
             marker_text TEXT NOT NULL,
@@ -521,6 +522,16 @@ def apply_to_db(records: list[VersionRecord], database_url: str, markers: list[t
                 ),
             ).fetchone()
             counts["inserted" if inserted else "already_present"] += 1
+
+        if document is not None:
+            conn.execute("""INSERT INTO document_versions
+                (id, content_hash, source_url, retrieved_at, extraction_method, archive_path)
+                VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (id) DO UPDATE
+                SET archive_path = EXCLUDED.archive_path""", document)
+            for record in records:
+                conn.execute("""INSERT INTO provision_document_evidence
+                    (provision_version_id, document_version_id) VALUES (%s, %s)
+                    ON CONFLICT DO NOTHING""", (record.version_id, document[0]))
 
         for source_version, article_number, marker_text, source_url in markers:
             existing = conn.execute(

@@ -76,6 +76,46 @@ separate transactions: a failed run may have partially completed and can be
 retried. It does not fetch sources or automatically verify dates. Conflicting
 stored version IDs stop the loader for manual review.
 
+To acquire the current BauNVO XML, use the separate `--baunvo` workflow. Supply
+the start date you have reviewed against the relevant enactment; the consolidated
+XML alone does not establish a commencement date, so imported dates remain marked
+unverified. Preview makes no database or archive changes:
+
+```powershell
+python -m ingest.update --dry-run --baunvo --valid-from YYYY-MM-DD
+python -m ingest.update --apply --baunvo --valid-from YYYY-MM-DD
+```
+
+Apply downloads the source ZIP, archives its original bytes by SHA-256 under
+`data/originals`, records its URL and retrieval time, loads sections, builds
+references and embeds passages using BGE-M3. Install `.[embeddings]` first.
+Point `--archive-dir` at persistent storage if needed, and back it up alongside
+PostgreSQL. A local permitted XML may be supplied with both `--xml` and
+`--source-url`. The operator must verify reuse rights for any supplied source.
+The provider's consolidated XML is not the official promulgation. Sections
+without source text are reported and skipped. A changed provision conflicting
+with an existing version is rejected for review; this command does not infer
+amendment dates or close historical versions. Loading, graph building and
+embedding are separate transactions, so retry an interrupted run before relying
+on its results. Do not run it against a live reader expecting atomic publication.
+
+On an existing database created before this change, an administrator must apply
+`store/provenance.sql` and grant the ingestion writer SELECT, INSERT, UPDATE and
+DELETE on `document_versions` and `provision_document_evidence`; grant the reader
+SELECT on both tables. New local Compose volumes and the explicit initialization
+command install these tables. For example, with an administrator connection:
+
+```powershell
+psql "$env:DATABASE_URL" -v ON_ERROR_STOP=1 -f store/provenance.sql
+```
+
+Then grant privileges using the actual role names for your installation, for example:
+
+```sql
+GRANT SELECT ON document_versions, provision_document_evidence TO corpus_reader;
+GRANT SELECT, INSERT, UPDATE, DELETE ON document_versions, provision_document_evidence TO corpus_writer;
+```
+
 ## Production deployment with Coolify
 
 `compose.prod.yml` builds the production app from `Dockerfile` and runs it

@@ -146,6 +146,7 @@ def main():
                 target.execute(
                     (root / "store/seed_places_and_laws.sql").read_text(encoding="utf-8")
                 )
+                target.execute((root / "store/provenance.sql").read_text(encoding="utf-8"))
                 target.execute("REVOKE CREATE ON SCHEMA public FROM PUBLIC")
                 for role in (args.reader, args.writer):
                     target.execute(
