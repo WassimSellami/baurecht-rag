@@ -18,14 +18,40 @@ CREATE TABLE laws (
     place_id TEXT NOT NULL REFERENCES places(id)
 );
 
+CREATE TABLE municipal_plans (
+    plan_id TEXT PRIMARY KEY,
+    plan_type TEXT NOT NULL CHECK (plan_type IN ('bebauungsplan', 'flaechennutzungsplan')),
+    title TEXT NOT NULL,
+    source_url TEXT NOT NULL,
+    original_map_url TEXT,
+    map_status TEXT NOT NULL CHECK (map_status IN ('available', 'missing', 'rights_unknown', 'rights_denied')),
+    discovered_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE municipal_plan_documents (
+    plan_id TEXT NOT NULL REFERENCES municipal_plans(plan_id),
+    document_id TEXT NOT NULL,
+    document_type TEXT NOT NULL CHECK (document_type IN ('text', 'map', 'amendment', 'annex')),
+    source_url TEXT NOT NULL,
+    required BOOLEAN NOT NULL DEFAULT FALSE,
+    rights_status TEXT NOT NULL CHECK (rights_status IN ('permitted', 'unknown', 'denied')),
+    PRIMARY KEY (plan_id, document_id)
+);
+
 CREATE TABLE provisions (
     id             TEXT PRIMARY KEY,
     law_id         TEXT NOT NULL REFERENCES laws(id),
     article_number TEXT NOT NULL,
     part_path      TEXT,
     title          TEXT,
-    UNIQUE (law_id, article_number)
+    plan_id        TEXT REFERENCES municipal_plans(plan_id),
+    geographically_restricted BOOLEAN NOT NULL DEFAULT FALSE
 );
+
+CREATE UNIQUE INDEX idx_provisions_law_article
+    ON provisions (law_id, article_number) WHERE plan_id IS NULL;
+CREATE UNIQUE INDEX idx_provisions_plan_article
+    ON provisions (plan_id, article_number) WHERE plan_id IS NOT NULL;
 
 CREATE TABLE provision_versions (
     version_id              TEXT PRIMARY KEY,

@@ -113,6 +113,7 @@ class VersionRecord:
     effective_date_verified: bool
     content_hash: str
     source_url: str
+    plan_id: str | None = None
 
 
 def read_json(path: Path) -> dict:
@@ -548,9 +549,9 @@ def apply_to_db(records: list[VersionRecord], database_url: str, markers: list[t
             if existing is not None and tuple(existing) != expected:
                 raise ValueError(f"Existing version differs from source: {r.version_id}; review it before updating.")
             conn.execute(
-                """INSERT INTO provisions (id, law_id, article_number, title)
-                   VALUES (%s, %s, %s, %s) ON CONFLICT (id) DO NOTHING""",
-                (r.provision_id, r.law_id, r.article_number, r.title),
+                """INSERT INTO provisions (id, law_id, article_number, title, plan_id, geographically_restricted)
+                   VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (id) DO NOTHING""",
+                (r.provision_id, r.law_id, r.article_number, r.title, r.plan_id, r.plan_id is not None),
             )
             inserted = conn.execute(
                 """INSERT INTO provision_versions (

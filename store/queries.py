@@ -101,15 +101,16 @@ _DATE_VERIFIED = """(pv.effective_date_verified AND NOT (
     starts_with(pv.provision_id, 'by-passau/') AND pv.valid_from IS NOT DISTINCT FROM pv.source_published_on
 )) AS effective_date_verified"""
 _VERSION_COLUMNS = f"""
-    version_id,
-    provision_id,
-    text,
-    valid_from,
-    valid_to,
-    source_published_on,
+    pv.version_id,
+    pv.provision_id,
+    pv.text,
+    pv.valid_from,
+    pv.valid_to,
+    pv.source_published_on,
     {_DATE_VERIFIED},
-    content_hash,
-    source_url
+    pv.content_hash,
+    pv.source_url,
+    p.geographically_restricted
 """
 
 
@@ -123,6 +124,7 @@ class VersionRecord(TypedDict):
     effective_date_verified: bool
     content_hash: str
     source_url: str
+    geographically_restricted: bool
 
 
 class TextChange(TypedDict):
@@ -155,6 +157,7 @@ class SearchResult(TypedDict):
     valid_to: date | None
     effective_date_verified: bool
     source_url: str
+    geographically_restricted: bool
     rank: float
     originating_hit: str | None
     edge_type: str | None
@@ -251,9 +254,10 @@ def _get_version(
         f"""
         SELECT {_VERSION_COLUMNS}
         FROM provision_versions AS pv
-        WHERE provision_id = %s
-          AND valid_from <= %s
-          AND (valid_to IS NULL OR valid_to >= %s)
+        JOIN provisions AS p ON p.id = pv.provision_id
+        WHERE pv.provision_id = %s
+          AND pv.valid_from <= %s
+          AND (pv.valid_to IS NULL OR pv.valid_to >= %s)
         """,
         (provision_id, as_of, as_of),
     ).fetchone()
@@ -280,8 +284,9 @@ def list_versions(provision_id: str) -> list[VersionRecord]:
             f"""
             SELECT {_VERSION_COLUMNS}
             FROM provision_versions AS pv
-            WHERE provision_id = %s
-            ORDER BY valid_from, version_id
+            JOIN provisions AS p ON p.id = pv.provision_id
+            WHERE pv.provision_id = %s
+            ORDER BY pv.valid_from, pv.version_id
             """,
             (provision_id,),
         ).fetchall()
@@ -494,6 +499,7 @@ def search_law(
             p.id AS provision_id,
             p.article_number,
             p.title,
+            p.geographically_restricted,
             c.chunk_id,
             c.citation,
             c.chunk_type,
@@ -652,6 +658,7 @@ def search_law_dense(
             p.id AS provision_id,
             p.article_number,
             p.title,
+            p.geographically_restricted,
             c.chunk_id,
             c.citation,
             c.chunk_type,
@@ -755,6 +762,7 @@ def _search_exact_citation(
             p.id AS provision_id,
             p.article_number,
             p.title,
+            p.geographically_restricted,
             c.chunk_id,
             c.citation,
             c.chunk_type,
@@ -919,6 +927,7 @@ def _expand_graph_candidates(
                 p.id AS provision_id,
                 p.article_number,
                 p.title,
+                p.geographically_restricted,
                 c.chunk_id,
                 c.citation,
                 c.chunk_type,
@@ -1641,9 +1650,10 @@ def check_citation(
             f"""
             SELECT {_VERSION_COLUMNS}
             FROM provision_versions AS pv
-            WHERE provision_id = %s
-              AND valid_from > %s
-            ORDER BY valid_from, version_id
+            JOIN provisions AS p ON p.id = pv.provision_id
+            WHERE pv.provision_id = %s
+              AND pv.valid_from > %s
+            ORDER BY pv.valid_from, pv.version_id
             """,
             (provision_id, effective_date),
         ).fetchall()
