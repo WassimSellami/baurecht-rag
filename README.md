@@ -134,6 +134,18 @@ Catalogue listings, unknown rights, amendments, annexes and unsupported document
 families remain review gaps; no Passau sources currently have approved rights in
 the default registry.
 
+Plan collection discovery can preview ArcGIS layer identities and linked source
+URLs without publishing them:
+
+```powershell
+python -m ingest.plans --dry-run --discover-url https://stadtplan.passau.de/arcgisserver/rest/services/BEBAUUNGSPLAENE/MapServer/34 --plan-type bebauungsplan --output .scratch/corpus-acquisition/discovered-plans.json
+```
+
+The output is a plan catalog candidate. Review discovered links and register
+each document's rights before applying it with `--catalog`. Applying a catalog
+archives permitted originals; required PDF annexes need a declared page count
+that matches the downloaded file.
+
 To acquire the current BauNVO XML, use the separate `--baunvo` workflow. Supply
 the start date you have reviewed against the relevant enactment; the consolidated
 XML alone does not establish a commencement date, so imported dates remain marked

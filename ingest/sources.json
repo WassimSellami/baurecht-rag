@@ -1,6 +1,13 @@
 {
   "sources": [
     {
+      "target": "by-passau/bebauungsplaene",
+      "url": "https://stadtplan.passau.de/arcgisserver/rest/services/BEBAUUNGSPLAENE/MapServer/34",
+      "collection": true,
+      "rights": {},
+      "extraction_method": "passau-arcgis-plan-index"
+    },
+    {
       "target": "de/baunvo",
       "url": "https://www.gesetze-im-internet.de/baunvo/xml.zip",
       "rights": {

@@ -146,6 +146,18 @@ def archive_original(original: bytes, archive_dir: Path):
     return digest, destination
 
 
+def fetch_original(url: str) -> bytes:
+    with httpx.stream("GET", url, timeout=120, follow_redirects=False) as response:
+        response.raise_for_status()
+        chunks, length = [], 0
+        for chunk in response.iter_bytes():
+            length += len(chunk)
+            if length > 50 * 1024 * 1024:
+                raise ValueError("Source exceeds 50 MiB")
+            chunks.append(chunk)
+        return b"".join(chunks)
+
+
 def source_change(conn, target, url, digest):
     latest = conn.execute(
         """SELECT content_hash FROM source_observations
@@ -172,15 +184,7 @@ def check_source(conn, source, archive_dir, apply):
         )
         return {**result, "state": state}
     try:
-        with httpx.stream("GET", source["url"], timeout=120, follow_redirects=False) as response:
-            response.raise_for_status()
-            chunks, length = [], 0
-            for chunk in response.iter_bytes():
-                length += len(chunk)
-                if length > 50 * 1024 * 1024:
-                    raise ValueError("Source exceeds 50 MiB")
-                chunks.append(chunk)
-            original = b"".join(chunks)
+        original = fetch_original(source["url"])
     except (httpx.HTTPError, OSError, ValueError) as exc:
         return {**result, "state": "unavailable", "reason": str(exc)}
     digest = hashlib.sha256(original).hexdigest()
