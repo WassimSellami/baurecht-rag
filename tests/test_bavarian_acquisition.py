@@ -82,6 +82,45 @@ def test_preview_checks_commencement_and_matching_promulgated_wording(tmp_path):
     assert target["verified_provisions"] == ["Art. 1"]
     assert target["valid_from"] == "2026-05-01"
     promulgation.write_text(
+        promulgation.read_text(encoding="utf-8").replace("Dieses Gesetz", "Diese Verordnung"),
+        encoding="utf-8",
+    )
+    result = subprocess.run(args, cwd=ROOT, capture_output=True, text=True, check=False)
+    assert result.returncode != 0
+    assert "instrument type" in result.stderr
+    promulgation.write_text(
+        promulgation.read_text(encoding="utf-8").replace("Diese Verordnung", "Dieses Gesetz"),
+        encoding="utf-8",
+    )
+    consolidation.write_text(
+        consolidation.read_text(encoding="utf-8") + "<p>Art. 1 gilt erst ab 01.06.2026.</p>",
+        encoding="utf-8",
+    )
+    result = subprocess.run(args, cwd=ROOT, capture_output=True, text=True, check=False)
+    assert result.returncode != 0
+    assert "unrecognized consolidation text" in result.stderr.lower()
+    consolidation.write_text(
+        consolidation.read_text(encoding="utf-8").replace(
+            "<p>Art. 1 gilt erst ab 01.06.2026.</p>", ""
+        ),
+        encoding="utf-8",
+    )
+    promulgation.write_text(
+        promulgation.read_text(encoding="utf-8").replace(
+            "<b>BayBO</b></div>", "<b>BayBO</b><p>Art. 1 gilt erst ab 01.06.2026.</p></div>"
+        ),
+        encoding="utf-8",
+    )
+    result = subprocess.run(args, cwd=ROOT, capture_output=True, text=True, check=False)
+    assert result.returncode != 0
+    assert "metadata" in result.stderr.lower()
+    promulgation.write_text(
+        promulgation.read_text(encoding="utf-8").replace(
+            "<b>BayBO</b><p>Art. 1 gilt erst ab 01.06.2026.</p></div>", "<b>BayBO</b></div>"
+        ),
+        encoding="utf-8",
+    )
+    promulgation.write_text(
         promulgation.read_text(encoding="utf-8").replace("Eine Regel.", "Eine andere Regel."),
         encoding="utf-8",
     )
@@ -103,6 +142,76 @@ def test_preview_checks_commencement_and_matching_promulgated_wording(tmp_path):
     result = subprocess.run(args, cwd=ROOT, capture_output=True, text=True, check=False)
     assert result.returncode != 0
     assert "commencement does not match" in result.stderr
+    promulgation.write_text(
+        promulgation.read_text(encoding="utf-8").replace("02.05.2026", "01.05.2026")
+        + '<div class="cont"><div class="paraheading"><div class="paranr">Art. 2</div></div><div class="paratext">Art. 1 gilt erst ab 01.06.2026.</div></div>',
+        encoding="utf-8",
+    )
+    result = subprocess.run(args, cwd=ROOT, capture_output=True, text=True, check=False)
+    assert result.returncode != 0
+    assert "wording" in result.stderr
+    promulgation.write_text(
+        promulgation.read_text(encoding="utf-8").replace(
+            '<div class="cont"><div class="paraheading"><div class="paranr">Art. 2</div></div><div class="paratext">Art. 1 gilt erst ab 01.06.2026.</div></div>',
+            "",
+        ),
+        encoding="utf-8",
+    )
+    promulgation.write_text(
+        promulgation.read_text(encoding="utf-8").replace("02.05.2026", "01.05.2026")
+        + "<p>Art. 1 gilt erst ab 01.06.2026.</p>",
+        encoding="utf-8",
+    )
+    result = subprocess.run(args, cwd=ROOT, capture_output=True, text=True, check=False)
+    assert result.returncode != 0
+    assert "ambiguous" in result.stderr
+    consolidation.write_text(
+        consolidation.read_text(encoding="utf-8").replace(
+            "Eine Regel.", "Die Regel gilt erst ab 01.06.2026."
+        ),
+        encoding="utf-8",
+    )
+    promulgation.write_text(
+        promulgation.read_text(encoding="utf-8")
+        .replace("Eine Regel.", "Die Regel gilt erst ab 01.06.2026.")
+        .replace("<p>Art. 1 gilt erst ab 01.06.2026.</p>", ""),
+        encoding="utf-8",
+    )
+    result = subprocess.run(args, cwd=ROOT, capture_output=True, text=True, check=False)
+    assert result.returncode != 0
+    assert "ambiguous" in result.stderr
+    consolidation.write_text(
+        consolidation.read_text(encoding="utf-8").replace(
+            "Die Regel gilt erst ab 01.06.2026.", "Eine Regel."
+        ),
+        encoding="utf-8",
+    )
+    promulgation.write_text(
+        promulgation.read_text(encoding="utf-8").replace(
+            "Die Regel gilt erst ab 01.06.2026.", "Eine Regel."
+        ),
+        encoding="utf-8",
+    )
+    promulgation.write_text(
+        promulgation.read_text(encoding="utf-8")
+        + "<p>Dieses Gesetz tritt am 31.12.2026 außer Kraft.</p>",
+        encoding="utf-8",
+    )
+    result = subprocess.run(args, cwd=ROOT, capture_output=True, text=True, check=False)
+    assert result.returncode != 0
+    assert "ambiguous" in result.stderr
+    consolidation.write_text(
+        consolidation.read_text(encoding="utf-8").replace("(1) Eine Regel.", ""), encoding="utf-8"
+    )
+    promulgation.write_text(
+        promulgation.read_text(encoding="utf-8")
+        .replace("(1) Eine Regel.", "")
+        .replace("<p>Dieses Gesetz tritt am 31.12.2026 außer Kraft.</p>", ""),
+        encoding="utf-8",
+    )
+    result = subprocess.run(args, cwd=ROOT, capture_output=True, text=True, check=False)
+    assert result.returncode != 0
+    assert "missing provision text" in result.stderr.lower()
 
 
 @pytest.mark.skipif(
@@ -203,6 +312,7 @@ def test_evidence_backed_fixtures_are_retrievable_by_date(tmp_path, monkeypatch)
                 cmd, cwd=ROOT, env=env, capture_output=True, text=True, check=False
             )
             assert result.returncode == 0, result.stderr
+            assert json.loads(result.stdout)["target"] == target
         assert get_norm(citation, "2026-04-30")["version"] is None
         version = get_norm(citation, "2026-05-01")["version"]
         assert version["text"] == "(1) Eine technische Regel."

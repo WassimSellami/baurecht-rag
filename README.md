@@ -107,8 +107,9 @@ their rights gaps. An operator may inspect an approved local HTML original with
 evidence-backed import also accepts `--promulgation-url URL --promulgation-html
 PATH`. Both URLs must be registered for the target with acquisition, retention and
 display rights. The operator must verify that the local files came from those URLs.
-This controlled path accepts only consolidations whose content containers are
-provisions. The two HTML documents must identify the same instrument and contain
+This controlled path accepts only simple HTML with no extra source text and with
+content containers limited to provisions. Provision text containing timing terms
+also requires review. The two HTML documents must identify the same instrument and contain
 identical provision wording and titles; the promulgation must state an unambiguous
 date on which the whole instrument takes effect, matching the consolidation's date.
 With `--apply`, both originals are archived and linked to the published versions;

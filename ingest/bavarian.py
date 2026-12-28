@@ -4,6 +4,8 @@ import argparse
 import hashlib
 import json
 import re
+import sys
+from contextlib import redirect_stdout
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -55,7 +57,7 @@ def inspect_html(original, source):
                 raise ValueError(f"Invalid or duplicate provision: {label}")
             seen.add(label)
             body = container.select(".paratext")
-            if not body:
+            if not body or not any(normalize_text(part.get_text(" ")) for part in body):
                 gaps.append({"part": label, "reason": "missing provision text"})
             else:
                 if container.select_one("img, table, object, svg, iframe"):
@@ -74,7 +76,7 @@ def inspect_html(original, source):
                     {"part": label or "unknown", "reason": "unrecognized provision structure"}
                 )
     if not provisions:
-        raise ValueError("No provisions found")
+        raise ValueError(f"No provisions found: {gaps}")
     gaps.append({"part": "document", "reason": "completeness and commencement not verified"})
     return {
         "status": "partial",
@@ -89,8 +91,10 @@ def inspect_html(original, source):
 def verify_promulgation(original, promulgation, source):
     info = inspect_html(original, source)
     if any(gap["part"] != "document" for gap in info["gaps"]):
-        raise ValueError("Unsupported or incomplete source requires review")
+        raise ValueError(f"Unsupported or incomplete source requires review: {info['gaps']}")
     consolidation_soup = BeautifulSoup(original, "html.parser")
+    if len(consolidation_soup.select("#doc-metadata")) != 1:
+        raise ValueError("Consolidation metadata is ambiguous")
     if any(
         not container.select_one(".paraheading .paranr")
         for container in consolidation_soup.select("div.cont")
@@ -98,18 +102,42 @@ def verify_promulgation(original, promulgation, source):
         raise ValueError("Unrecognized source content requires review")
     if info["valid_to"] is not None:
         raise ValueError("Source end date requires separate promulgation review")
+    metadata = consolidation_soup.select_one("#doc-metadata")
+    source_start = parse_german_or_iso_date(info["valid_from"])
+    if (
+        normalize_text(metadata.get_text(" "))
+        != f"{source['source_abbreviation']} Text gilt ab: {source_start:%d.%m.%Y}"
+    ):
+        raise ValueError("Consolidation metadata is ambiguous")
+    for element in consolidation_soup.select("div.cont, #doc-metadata"):
+        element.decompose()
+    if normalize_text(consolidation_soup.get_text(" ")):
+        raise ValueError("Unrecognized consolidation text requires review")
     soup = BeautifulSoup(promulgation, "html.parser")
+    if len(soup.select("#doc-metadata")) != 1:
+        raise ValueError("Promulgation metadata is ambiguous")
     identity = soup.select_one("#doc-metadata b")
     if not identity or identity.get_text(strip=True) != source["source_abbreviation"]:
         raise ValueError("Promulgation identity does not match the consolidation")
+    if (
+        normalize_text(soup.select_one("#doc-metadata").get_text(" "))
+        != source["source_abbreviation"]
+    ):
+        raise ValueError("Promulgation metadata is ambiguous")
+    if any(
+        not container.select_one(".paraheading .paranr") for container in soup.select("div.cont")
+    ):
+        raise ValueError("Unrecognized promulgation content requires review")
+    for element in soup.select("div.cont, #doc-metadata"):
+        element.decompose()
     text = normalize_text(soup.get_text(" "))
-    matches = re.findall(
+    match = re.fullmatch(
         r"(?:Dieses Gesetz|Diese Verordnung) tritt am (\d{2}\.\d{2}\.\d{4}) in Kraft\.",
         text,
     )
-    if len(matches) != 1 or text.count("in Kraft") != 1:
+    if not match:
         raise ValueError("Promulgation commencement is missing or ambiguous")
-    start = parse_german_or_iso_date(matches[0])
+    start = parse_german_or_iso_date(match.group(1))
     if not start or start.isoformat() != info["valid_from"]:
         raise ValueError("Promulgation commencement does not match the consolidation")
 
@@ -135,14 +163,25 @@ def verify_promulgation(original, promulgation, source):
 
     consolidated = provisions(original)
     published = provisions(promulgation)
-    if not consolidated or any(
-        published.get(label) != text for label, text in consolidated.items()
-    ):
+    if not consolidated or published != consolidated:
         raise ValueError("Promulgated wording does not match the consolidation")
+    if any(
+        re.search(
+            r"\b(?:ab|bis|seit|erst|frühestens|spätestens|gilt|gelten|geltung|wirksam|inkrafttreten|in kraft|außer kraft|tritt|treten|anwendbar|anzuwenden|befristet)\b",
+            f"{title or ''} {text}",
+            re.IGNORECASE,
+        )
+        for title, text in consolidated.values()
+    ):
+        raise ValueError("Provision timing is ambiguous and requires review")
     for label in consolidated:
         citation = _CITATION_ONLY_RE.fullmatch(f"{source['source_abbreviation']} {label}")
         if citation is None or citation_law_id(citation) != source["target"]:
             raise ValueError("Provision marker does not match the registered instrument")
+        if not match.group(0).startswith(
+            "Dieses Gesetz" if label.casefold().startswith("art.") else "Diese Verordnung"
+        ):
+            raise ValueError("Promulgation instrument type does not match the provision")
     return {
         **info,
         "effective_date_verified": True,
@@ -256,8 +295,9 @@ def main():
                     ON CONFLICT DO NOTHING""",
                     (record.version_id, documents[1][0]),
                 )
-            build_edges(database_url, apply=True, connection=conn)
-            embed_missing(database_url, apply=True, connection=conn)
+            with redirect_stdout(sys.stderr):
+                build_edges(database_url, apply=True, connection=conn)
+                embed_missing(database_url, apply=True, connection=conn)
         print(
             json.dumps(
                 {
