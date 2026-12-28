@@ -81,6 +81,19 @@ their rights and source URLs are reviewed and registered.
 
 ## Source registry
 
+Cached single-provision PDFs can be inspected with `python -m ingest.ocr PDF
+--target LAW_ID --source-url URL`. The URL must be registered with acquisition,
+retention and display rights. Textless pages require local `pdftoppm` and
+Tesseract with German (`deu`) language data. The JSON report identifies the
+original by hash and marks each OCR page for review. Review every OCR page
+against the original, including dates, numbering and amounts; correct its `text`
+and add `"reviewed": true` only when it is legible. Save the report as UTF-8.
+Apply with the same arguments plus `--apply --review REPORT --article-number N
+--valid-from YYYY-MM-DD`. The date must be established separately from source
+evidence; the import records it as unverified. The command archives the PDF and
+indexes within the database transaction. An unreadable page must remain
+unreviewed and blocks publication. This path accepts one provision per PDF.
+
 `python -m ingest.registry --dry-run` lists the 15 federal, 13 Bavarian and 11
 Passau coverage targets, their collection boundaries and configured sources.
 An unconfigured target is a known inventory gap, not a finding that its law is
