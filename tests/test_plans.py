@@ -88,6 +88,7 @@ def test_collection_discovery_deduplicates_plan_and_keeps_related_links():
                                  "TEXTURL": "https://example.org/text.pdf"}},
                 {"attributes": {"PLANID": "PA-46", "NAME": "Plan",
                                  "GEOREFURL": "https://example.org/map.zip",
+                                 "LEGENDEURL": "https://example.org/map.zip",
                                  "BEGRURL": "https://example.org/reason.pdf"}},
             ]}
 
@@ -106,6 +107,7 @@ def test_collection_discovery_deduplicates_plan_and_keeps_related_links():
     assert plans[0]["source_url"] == "https://example.org/text.pdf"
     assert plans[0]["discovery_links"]["georefurl"] == "https://example.org/map.zip"
     assert {doc["document_type"] for doc in plans[0]["documents"]} == {"text", "map", "annex"}
+    assert len([doc for doc in plans[0]["documents"] if doc["url"] == "https://example.org/map.zip"]) == 1
     unreviewed = inspect_catalog({"plans": plans}, [
         {"target": "by-passau/bebauungsplaene", "url": collection_url,
          "collection": True, "rights": {}}
@@ -130,7 +132,7 @@ def test_collection_discovery_follows_arcgis_transfer_limit_pages():
          "exceededTransferLimit": True},
         {"features": [{"attributes": {"PLANID": "PA-2", "NAME": "Two"}}]},
     ]
-    offsets = []
+    queries = []
 
     class Response:
         def __init__(self, payload):
@@ -144,7 +146,7 @@ def test_collection_discovery_follows_arcgis_transfer_limit_pages():
 
     class Client:
         def get(self, *args, **kwargs):
-            offsets.append(kwargs["params"]["resultOffset"])
+            queries.append(kwargs["params"])
             return Response(responses.pop(0))
 
     url = "https://example.org/layer"
@@ -153,7 +155,8 @@ def test_collection_discovery_follows_arcgis_transfer_limit_pages():
     ], Client())
 
     assert [plan["plan_id"] for plan in plans] == ["PA-1", "PA-2"]
-    assert offsets == [0, 1]
+    assert [query["resultOffset"] for query in queries] == [0, 1]
+    assert all(query["orderByFields"] == "PLANID ASC" for query in queries)
 
 
 def test_land_use_plan_uses_its_own_registered_target():
@@ -221,7 +224,12 @@ def test_apply_catalog_archives_a_plan_once(monkeypatch):
     archived = ("doc-id", "hash", url, None, "pdf", "archive/path")
     archived_map = ("map-id", "map-hash", map_url, None, "pdf", "map/archive")
     archived_annex = ("annex-id", "annex-hash", annex_url, None, "pdf", "annex/archive")
-    documents = {url: archived, map_url: archived_map, annex_url: archived_annex}
+    target = "by-passau/bebauungsplaene"
+    documents = {
+        (target, url): archived,
+        (target, map_url): archived_map,
+        (target, annex_url): archived_annex,
+    }
 
     first = plan_ingest.apply_catalog(plan, connection, documents)
     second = plan_ingest.apply_catalog(plan, connection, documents)
@@ -297,4 +305,4 @@ def test_acquire_documents_isolates_incomplete_annex_from_other_plans(monkeypatc
     assert plans[0]["publication_status"] == "blocked_required_document"
     assert plans[0]["provisions"] == []
     assert "page count differs" in plans[0]["documents"][0]["acquisition_error"]
-    assert text_url in archived
+    assert ("by-passau/bebauungsplaene", text_url) in archived

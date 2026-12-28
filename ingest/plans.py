@@ -37,21 +37,24 @@ def _rights_status(source: dict) -> str:
 
 
 def _discovered_documents(links: dict) -> list[dict]:
-    return [
-        {
+    documents, seen = [], set()
+    for kind, field in (
+        ("text", "texturl"),
+        ("map", "georefurl"),
+        ("map", "legendeurl"),
+        ("annex", "begrurl"),
+        ("annex", "beschrurl"),
+    ):
+        url = links.get(field)
+        if not url or (kind, url) in seen:
+            continue
+        seen.add((kind, url))
+        documents.append({
             "document_id": hashlib.sha256(f"{kind}\n{url}".encode()).hexdigest()[:24],
             "document_type": kind,
             "url": url,
-        }
-        for kind, field in (
-            ("text", "texturl"),
-            ("map", "georefurl"),
-            ("map", "legendeurl"),
-            ("annex", "begrurl"),
-            ("annex", "beschrurl"),
-        )
-        if (url := links.get(field))
-    ]
+        })
+    return documents
 
 
 def discover_collection(
@@ -75,6 +78,7 @@ def discover_collection(
             params={
                 "where": "1=1",
                 "outFields": ",".join(("PLANID", "NAME", *ARCGIS_LINK_FIELDS)),
+                "orderByFields": "PLANID ASC",
                 "returnGeometry": "false",
                 "f": "json",
                 "resultOffset": offset,
@@ -263,7 +267,7 @@ def acquire_documents(plans: list[dict], sources: list[dict], archive_dir: Path)
                 doc_id = hashlib.sha256(
                     f"{digest}\n{document['url']}\n{method}".encode()
                 ).hexdigest()
-                archived[document["url"]] = (
+                archived[(_target(plan["plan_type"]), document["url"])] = (
                     doc_id, digest, document["url"], datetime.now(UTC), method, str(path)
                 )
             except (httpx.HTTPError, OSError, ValueError) as exc:
@@ -336,7 +340,7 @@ def apply_catalog(plans: list[dict], conn, documents: dict | None = None) -> dic
                 )
             )
         for document in plan["documents"]:
-            archived = documents.get(document["url"])
+            archived = documents.get((law_id, document["url"]))
             if archived is not None:
                 conn.execute(
                     """INSERT INTO document_versions
@@ -346,7 +350,7 @@ def apply_catalog(plans: list[dict], conn, documents: dict | None = None) -> dic
                     archived,
                 )
         if records:
-            text_document = documents.get(plan["source_url"])
+            text_document = documents.get((law_id, plan["source_url"]))
             if text_document is None:
                 raise ValueError(f"Archived plan text is missing: {plan['source_url']}")
             apply_to_db(
