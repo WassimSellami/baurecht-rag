@@ -1,6 +1,7 @@
 """Check the BauNVO operator workflow without invoking MCP."""
 
 import hashlib
+import json
 import os
 import subprocess
 import sys
@@ -13,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "tests/fixtures/baunvo_synthetic.xml"
 
 
-def command(mode, archive):
+def command(mode, archive, registry, url="https://example.org/fixture.xml"):
     return [
         sys.executable,
         "-m",
@@ -23,18 +24,54 @@ def command(mode, archive):
         "--xml",
         str(FIXTURE),
         "--source-url",
-        "https://example.org/fixture.xml",
+        url,
         "--valid-from",
         "2020-01-01",
         "--archive-dir",
         str(archive),
+        "--registry",
+        str(registry),
     ]
+
+
+def fixture_registry(tmp_path):
+    config = tmp_path / "sources.json"
+    config.write_text(
+        json.dumps(
+            {
+                "sources": [
+                    {
+                        "target": "de/baunvo",
+                        "url": url,
+                        "rights": {
+                            "acquire": True,
+                            "retain": True,
+                            "display": True,
+                            "external_processing": False,
+                        },
+                        "rights_basis": "synthetic test fixture",
+                        "extraction_method": "gesetze-im-internet-xml",
+                    }
+                    for url in (
+                        "https://example.org/fixture.xml",
+                        "https://other.example/fixture.xml",
+                    )
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    return config
 
 
 def test_preview_does_not_create_archive(tmp_path):
     archive = tmp_path / "archive"
     result = subprocess.run(
-        command("--dry-run", archive), cwd=ROOT, capture_output=True, text=True, check=False
+        command("--dry-run", archive, fixture_registry(tmp_path)),
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
     )
     assert result.returncode == 0, result.stderr
     assert "2" in result.stdout
@@ -58,6 +95,7 @@ def test_apply_and_repeat_with_document_evidence(tmp_path):
         )
         conn.execute("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO federal_test_writer")
     archive = tmp_path / "archive"
+    registry = fixture_registry(tmp_path)
     env = os.environ | {
         "DATABASE_URL": psycopg.conninfo.make_conninfo(
             dsn, user="federal_test_writer", password="test"
@@ -65,7 +103,12 @@ def test_apply_and_repeat_with_document_evidence(tmp_path):
     }
     for mode in ("--dry-run", "--apply", "--apply"):
         result = subprocess.run(
-            command(mode, archive), cwd=ROOT, env=env, capture_output=True, text=True, check=False
+            command(mode, archive, registry),
+            cwd=ROOT,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
         )
         assert result.returncode == 0, result.stderr
         if mode == "--dry-run":
@@ -108,4 +151,19 @@ def test_apply_and_repeat_with_document_evidence(tmp_path):
             ).fetchone()[0]
             == 1
         )
+    assert len(list(archive.iterdir())) == 1
+    result = subprocess.run(
+        command("--apply", archive, registry, "https://other.example/fixture.xml"),
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    with psycopg.connect(dsn) as conn:
+        assert conn.execute("SELECT count(*) FROM document_versions").fetchone()[0] == 2
+        assert conn.execute("SELECT count(*) FROM provision_document_evidence").fetchone()[0] == 4
+        assert conn.execute("SELECT count(*) FROM provision_versions").fetchone()[0] == 2
+        assert conn.execute("SELECT count(*) FROM source_observations").fetchone()[0] == 3
     assert len(list(archive.iterdir())) == 1

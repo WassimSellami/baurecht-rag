@@ -22,6 +22,7 @@ def main() -> None:
         "--valid-from", type=date.fromisoformat, help="Reviewed start date for this edition"
     )
     parser.add_argument("--archive-dir", type=Path, default=Path("data/originals"))
+    parser.add_argument("--registry", type=Path, help="Approved source registry")
     args = parser.parse_args()
     if not args.baunvo and (args.xml or args.source_url or args.valid_from):
         parser.error("--xml, --source-url and --valid-from require --baunvo")
@@ -31,9 +32,13 @@ def main() -> None:
         if bool(args.xml) != bool(args.source_url):
             parser.error("--xml and --source-url must be supplied together")
         from ingest.baunvo import SOURCE_URL, acquire, apply, records_from_xml
+        from ingest.registry import DEFAULT_REGISTRY, read_sources, require_publication
 
-        original = acquire(args.xml)
         source_url = args.source_url or SOURCE_URL
+        require_publication(
+            read_sources(args.registry or DEFAULT_REGISTRY), "de/baunvo", source_url
+        )
+        original = acquire(args.xml)
         records = records_from_xml(original, args.valid_from, source_url)
         print(f"BauNVO XML: {len(records)} sections; effective date unverified.")
         if args.dry_run:

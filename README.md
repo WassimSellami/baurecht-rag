@@ -74,7 +74,31 @@ preview loading, graph references and embeddings. After reviewing the output and
 backing up the database, use `python -m ingest.update --apply`. The steps are
 separate transactions: a failed run may have partially completed and can be
 retried. It does not fetch sources or automatically verify dates. Conflicting
-stored version IDs stop the loader for manual review.
+stored version IDs stop the loader for manual review. Apply requires every
+local source URL to be registered with permission to acquire, retain and display
+it. Existing manually collected sources with unknown rights are blocked until
+their rights and source URLs are reviewed and registered.
+
+## Source registry
+
+`python -m ingest.registry --dry-run` lists the 15 federal, 13 Bavarian and 11
+Passau coverage targets, their collection boundaries and configured sources.
+An unconfigured target is a known inventory gap, not a finding that its law is
+unavailable. The initial registry configures only the BauNVO XML source; no new
+target or source is enrolled from a citation. Source entries in
+`ingest/sources.json` are deliberate operator configuration. Record a verifiable
+rights basis and separate decisions for acquisition, retention, public display and
+external processing. Unknown or denied permissions do not authorize an action.
+
+`python -m ingest.registry --dry-run --check` checks the registered URLs against
+the latest source observations without changing the database or archive.
+`python -m ingest.registry --apply --check` records permitted originals and source
+observations, without publishing any provision text. Both commands require a
+database with `store/provenance.sql` applied. They report new, changed, unchanged,
+unavailable or rights-blocked sources independently; redirects and unrelated
+citations are not followed. Originals are shared by content hash, but each source
+URL retains its own provenance. The monitor reports changes for review; it does
+not establish commencement dates or publish updates automatically.
 
 To acquire the current BauNVO XML, use the separate `--baunvo` workflow. Supply
 the start date you have reviewed against the relevant enactment; the consolidated
@@ -91,7 +115,8 @@ Apply downloads the source ZIP, archives its original bytes by SHA-256 under
 references and embeds passages using BGE-M3. Install `.[embeddings]` first.
 Point `--archive-dir` at persistent storage if needed, and back it up alongside
 PostgreSQL. A local permitted XML may be supplied with both `--xml` and
-`--source-url`. The operator must verify reuse rights for any supplied source.
+`--source-url`; that exact URL must be approved in the registry. The operator
+must verify the original's provenance and reuse rights.
 The provider's consolidated XML is not the official promulgation. Sections
 without source text are reported and skipped. A changed provision conflicting
 with an existing version is rejected for review; this command does not infer
@@ -101,8 +126,9 @@ on its results. Do not run it against a live reader expecting atomic publication
 
 On an existing database created before this change, an administrator must apply
 `store/provenance.sql` and grant the ingestion writer SELECT, INSERT, UPDATE and
-DELETE on `document_versions` and `provision_document_evidence`; grant the reader
-SELECT on both tables. New local Compose volumes and the explicit initialization
+DELETE on `document_versions`, `provision_document_evidence` and
+`source_observations`, plus USAGE and SELECT on the observation identity sequence;
+grant the reader SELECT on the tables. New local Compose volumes and the explicit initialization
 command install these tables. For example, with an administrator connection:
 
 ```powershell
@@ -112,8 +138,9 @@ psql "$env:DATABASE_URL" -v ON_ERROR_STOP=1 -f store/provenance.sql
 Then grant privileges using the actual role names for your installation, for example:
 
 ```sql
-GRANT SELECT ON document_versions, provision_document_evidence TO corpus_reader;
-GRANT SELECT, INSERT, UPDATE, DELETE ON document_versions, provision_document_evidence TO corpus_writer;
+GRANT SELECT ON document_versions, provision_document_evidence, source_observations TO corpus_reader;
+GRANT SELECT, INSERT, UPDATE, DELETE ON document_versions, provision_document_evidence, source_observations TO corpus_writer;
+GRANT USAGE, SELECT ON SEQUENCE source_observations_id_seq TO corpus_writer;
 ```
 
 ## Production deployment with Coolify

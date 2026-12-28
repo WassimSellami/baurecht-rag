@@ -2,9 +2,7 @@
 
 import hashlib
 import io
-import os
 import re
-import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
 from datetime import UTC, datetime
@@ -13,6 +11,7 @@ from pathlib import Path
 import httpx
 
 from ingest.load_all import VersionRecord, apply_to_db, normalize_text, sha256_text
+from ingest.registry import archive_original
 
 SOURCE_URL = "https://www.gesetze-im-internet.de/baunvo/xml.zip"
 METHOD = "gesetze-im-internet-xml"
@@ -22,7 +21,7 @@ MAX_XML_BYTES = 50 * 1024 * 1024
 def acquire(path: Path | None) -> bytes:
     if path is not None:
         return path.read_bytes()
-    with httpx.Client(follow_redirects=True, timeout=120) as client:
+    with httpx.Client(follow_redirects=False, timeout=120) as client:
         response = client.get(SOURCE_URL)
         response.raise_for_status()
         return response.content
@@ -95,22 +94,7 @@ def apply(
     archive_dir: Path,
     database_url: str,
 ) -> None:
-    digest = hashlib.sha256(original).hexdigest()
-    archive_dir.mkdir(parents=True, exist_ok=True)
-    destination = (archive_dir / digest).resolve()
-    if destination.exists():
-        if hashlib.sha256(destination.read_bytes()).hexdigest() != digest:
-            raise ValueError("Existing archived original has the wrong hash")
-    else:
-        fd, name = tempfile.mkstemp(dir=archive_dir, prefix=".pending-")
-        try:
-            with os.fdopen(fd, "wb") as output:
-                output.write(original)
-                output.flush()
-                os.fsync(output.fileno())
-            os.replace(name, destination)
-        finally:
-            Path(name).unlink(missing_ok=True)
+    digest, destination = archive_original(original, archive_dir)
     document_id = hashlib.sha256(f"{digest}\n{source_url}\n{METHOD}".encode()).hexdigest()
     document = (document_id, digest, source_url, datetime.now(UTC), METHOD, str(destination))
     print(f"BauNVO load: {dict(apply_to_db(records, database_url, document=document))}")

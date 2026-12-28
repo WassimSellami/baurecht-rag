@@ -464,6 +464,8 @@ def load_passau_statute(
 def apply_to_db(records: list[VersionRecord], database_url: str, markers: list[tuple[str, str, str, str]] = (), document: tuple | None = None) -> Counter:
     import psycopg
 
+    if document is not None and len({r.law_id for r in records}) != 1:
+        raise ValueError("A document must support records for exactly one law")
     counts: Counter = Counter()
     with psycopg.connect(database_url) as conn:
         if conn.execute("SELECT to_regclass('public.historical_provision_markers')").fetchone()[0] is None:
@@ -490,12 +492,12 @@ def apply_to_db(records: list[VersionRecord], database_url: str, markers: list[t
         for r in records:
             existing = conn.execute(
                 """SELECT provision_id, valid_from, valid_to, source_published_on,
-                          effective_date_verified, content_hash, source_url
+                          effective_date_verified, content_hash
                    FROM provision_versions WHERE version_id = %s""",
                 (r.version_id,),
             ).fetchone()
             expected = (r.provision_id, r.valid_from, r.valid_to, r.source_published_on,
-                        r.effective_date_verified, r.content_hash, r.source_url)
+                        r.effective_date_verified, r.content_hash)
             if existing is not None and tuple(existing) != expected:
                 raise ValueError(f"Existing version differs from source: {r.version_id}; review it before updating.")
             conn.execute(
@@ -532,6 +534,10 @@ def apply_to_db(records: list[VersionRecord], database_url: str, markers: list[t
                 conn.execute("""INSERT INTO provision_document_evidence
                     (provision_version_id, document_version_id) VALUES (%s, %s)
                     ON CONFLICT DO NOTHING""", (record.version_id, document[0]))
+            conn.execute("""INSERT INTO source_observations
+                (target_id, source_url, content_hash, observed_at, document_version_id)
+                VALUES (%s, %s, %s, %s, %s)""",
+                (records[0].law_id, document[2], document[1], document[3], document[0]))
 
         for source_version, article_number, marker_text, source_url in markers:
             existing = conn.execute(
@@ -615,6 +621,14 @@ def main() -> None:
 
     if not all_records:
         raise SystemExit("No source records found; refusing to run an empty update.")
+
+    from ingest.registry import DEFAULT_REGISTRY, read_sources, require_publication
+
+    sources = read_sources(DEFAULT_REGISTRY)
+    for record in all_records:
+        require_publication(sources, record.law_id, record.source_url)
+    for _, _, _, source_url in baybo_markers:
+        require_publication(sources, "by/baybo", source_url)
 
     db_url = os.environ.get("DATABASE_URL", DEFAULT_DATABASE_URL)
     counts = apply_to_db(all_records, db_url, baybo_markers)

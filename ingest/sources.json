@@ -1,0 +1,11 @@
+{
+  "sources": [
+    {
+      "target": "de/baunvo",
+      "url": "https://www.gesetze-im-internet.de/baunvo/xml.zip",
+      "rights": {"acquire": true, "retain": true, "display": true, "external_processing": false},
+      "rights_basis": "https://www.gesetze-im-internet.de/",
+      "extraction_method": "gesetze-im-internet-xml"
+    }
+  ]
+}
