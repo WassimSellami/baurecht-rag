@@ -1,4 +1,14 @@
 .git
+.scratch
+.agents
+.claude
+skills
+AGENTS.md
+CLAUDE.md
+GLOSSARY.md
+docs/agents
+docs/adr
+docs/corpus-acquisition-spec.md
 .codex*
 .mcp.json
 .venv
