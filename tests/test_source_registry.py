@@ -6,15 +6,44 @@ import subprocess
 import sys
 import threading
 import uuid
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import httpx
 import psycopg
 import pytest
 from psycopg import sql
 
+from ingest import registry
+
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "tests/fixtures/baunvo_synthetic.xml"
+
+
+def test_source_download_retries_transient_connection_failure(monkeypatch):
+    attempts, delays = [], []
+
+    class Response:
+        def raise_for_status(self):
+            pass
+
+        def iter_bytes(self):
+            yield b"document"
+
+    @contextmanager
+    def stream(method, url, **kwargs):
+        attempts.append((method, url))
+        if len(attempts) == 1:
+            raise httpx.ConnectError("temporary failure", request=httpx.Request(method, url))
+        yield Response()
+
+    monkeypatch.setattr(registry.httpx, "stream", stream)
+    monkeypatch.setattr(registry.time, "sleep", delays.append)
+
+    assert registry.fetch_original("https://example.org/source.pdf") == b"document"
+    assert len(attempts) == 2
+    assert delays == [0.25]
 
 
 def run_registry(*args, env=None):

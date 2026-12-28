@@ -317,7 +317,9 @@ def apply_catalog(plans: list[dict], conn, documents: dict | None = None) -> dic
                 """INSERT INTO municipal_plan_documents
                 (plan_id, document_id, document_type, source_url, required, rights_status)
                 VALUES (%s, %s, %s, %s, %s, %s)
-                ON CONFLICT (plan_id, document_id) DO NOTHING""",
+                ON CONFLICT (plan_id, document_id) DO UPDATE
+                SET required = EXCLUDED.required,
+                    rights_status = EXCLUDED.rights_status""",
                 (plan["plan_id"], doc["document_id"], doc["document_type"], doc["url"],
                  doc["required"], doc["rights_status"]),
             )

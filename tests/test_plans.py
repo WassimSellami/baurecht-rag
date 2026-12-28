@@ -173,7 +173,7 @@ def test_land_use_plan_uses_its_own_registered_target():
 class CatalogConnection:
     def __init__(self):
         self.plans = {}
-        self.documents = set()
+        self.documents = {}
         self.evidence = []
 
     def execute(self, query, params):
@@ -182,7 +182,7 @@ class CatalogConnection:
         if "INSERT INTO municipal_plans" in query:
             self.plans[params[0]] = tuple(params[1:])
         if "INSERT INTO municipal_plan_documents" in query:
-            self.documents.add((params[0], params[1]))
+            self.documents[(params[0], params[1])] = tuple(params[2:])
         if "INSERT INTO provision_document_evidence" in query:
             self.evidence.append(params)
         return CatalogCursor(None)
@@ -260,6 +260,7 @@ def test_apply_catalog_updates_map_status_after_rights_review():
     )
 
     assert connection.plans["PA-49"][-2:] == (map_url, "available")
+    assert connection.documents[("PA-49", "map")][-1] == "permitted"
 
 
 def test_acquire_documents_isolates_incomplete_annex_from_other_plans(monkeypatch, tmp_path):

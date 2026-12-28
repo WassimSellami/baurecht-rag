@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import tempfile
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -147,15 +148,27 @@ def archive_original(original: bytes, archive_dir: Path):
 
 
 def fetch_original(url: str) -> bytes:
-    with httpx.stream("GET", url, timeout=120, follow_redirects=False) as response:
-        response.raise_for_status()
-        chunks, length = [], 0
-        for chunk in response.iter_bytes():
-            length += len(chunk)
-            if length > 50 * 1024 * 1024:
-                raise ValueError("Source exceeds 50 MiB")
-            chunks.append(chunk)
-        return b"".join(chunks)
+    last_error = None
+    for attempt in range(3):
+        try:
+            with httpx.stream("GET", url, timeout=120, follow_redirects=False) as response:
+                response.raise_for_status()
+                chunks, length = [], 0
+                for chunk in response.iter_bytes():
+                    length += len(chunk)
+                    if length > 50 * 1024 * 1024:
+                        raise ValueError("Source exceeds 50 MiB")
+                    chunks.append(chunk)
+                return b"".join(chunks)
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code != 429 and exc.response.status_code < 500:
+                raise
+            last_error = exc
+        except (httpx.TransportError, OSError) as exc:
+            last_error = exc
+        if attempt < 2:
+            time.sleep(0.25 * (2**attempt))
+    raise last_error
 
 
 def source_change(conn, target, url, digest):
