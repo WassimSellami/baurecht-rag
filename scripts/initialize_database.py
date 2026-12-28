@@ -3,6 +3,7 @@
 
 import argparse
 import os
+import re
 import shutil
 import subprocess
 import uuid
@@ -23,7 +24,11 @@ def main():
     params = conninfo_to_dict(os.environ["DATABASE_URL"])
     if params.get("dbname") != args.target or args.confirm != args.target:
         raise ValueError("DATABASE_URL, --target and --confirm must name the same database")
-    if args.target in ("postgres", "template0", "template1") or args.reader == args.writer:
+    if (
+        not re.fullmatch(r"[a-z][a-z0-9_]{0,62}", args.target)
+        or args.target in ("postgres", "template0", "template1")
+        or args.reader == args.writer
+    ):
         raise ValueError("Invalid target or roles")
     root = Path(__file__).resolve().parents[1]
     admin_dsn = make_conninfo(**(params | {"dbname": "postgres"}))
@@ -74,8 +79,9 @@ def main():
                 expected = source.execute(query, (args.provision, day, day)).fetchone()
                 if expected is None:
                     raise ValueError("No dated result found for the requested provision")
-            with backup.open("xb") as output:
-                os.chmod(backup, 0o600)
+            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+            descriptor = os.open(backup, flags, 0o600)
+            with os.fdopen(descriptor, "wb") as output:
                 subprocess.run(
                     [
                         shutil.which("pg_dump") or "pg_dump",

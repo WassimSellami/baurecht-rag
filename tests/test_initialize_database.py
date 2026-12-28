@@ -15,6 +15,39 @@ from psycopg.conninfo import conninfo_to_dict, make_conninfo
 ADMIN = os.environ.get("BAURECHT_INIT_TEST_DSN")
 
 
+class TargetValidationTests(unittest.TestCase):
+    def test_connection_string_is_not_accepted_as_database_name(self):
+        target = "dbname=other"
+        dsn = make_conninfo(dbname=target)
+        command = [
+            sys.executable,
+            "scripts/initialize_database.py",
+            "--target",
+            target,
+            "--confirm",
+            target,
+            "--reader",
+            "reader",
+            "--writer",
+            "writer",
+            "--backup",
+            "unused.dump",
+            "--provision",
+            "fixture",
+            "--date",
+            "2021-01-01",
+        ]
+        result = subprocess.run(
+            command,
+            env=os.environ | {"DATABASE_URL": dsn},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Invalid target", result.stderr)
+
+
 @unittest.skipUnless(ADMIN, "Set BAURECHT_INIT_TEST_DSN to a disposable PostgreSQL cluster")
 class InitializationTests(unittest.TestCase):
     def test_backup_restore_and_initialize(self):
@@ -120,16 +153,12 @@ class InitializationTests(unittest.TestCase):
                                 "SELECT has_table_privilege(%s, 'laws', 'INSERT')", (writer,)
                             ).fetchone()[0]
                         )
-                    reader_dsn = make_conninfo(
-                        target_dsn, user=reader, password="test"
-                    )
+                    reader_dsn = make_conninfo(target_dsn, user=reader, password="test")
                     with psycopg.connect(reader_dsn) as conn:
                         self.assertEqual(conn.execute("SELECT count(*) FROM laws").fetchone()[0], 5)
                         with self.assertRaises(psycopg.errors.InsufficientPrivilege):
                             conn.execute("DELETE FROM laws")
-                    writer_dsn = make_conninfo(
-                        target_dsn, user=writer, password="test"
-                    )
+                    writer_dsn = make_conninfo(target_dsn, user=writer, password="test")
                     with psycopg.connect(writer_dsn) as conn:
                         conn.execute("UPDATE laws SET title = title WHERE id = 'by/baybo'")
                     self.assertIsNotNone(

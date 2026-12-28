@@ -12,7 +12,8 @@ reader and writer first; configure their passwords securely outside the command 
 
 Set `DATABASE_URL` to the exact database to replace. Pick a provision ID and date that
 already return a known result, and a new backup file on a secure, durable filesystem. For
-example, after setting the environment variable:
+target names, use lowercase ASCII letters, digits and underscores, beginning with a letter
+(at most 63 characters). For example, after setting the environment variable:
 
 ```sh
 python scripts/initialize_database.py --target baurecht --confirm baurecht \
