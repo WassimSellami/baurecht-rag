@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<dokumente>
+  <norm><metadaten><jurabk>BauNVO</jurabk><enbez>§ 1</enbez><titel>Testgebiet</titel></metadaten>
+    <textdaten><text><Content><P>(1) Im Testgebiet gilt § 2 BauNVO.</P><P>(2) Zulässig sind Testgebäude.</P></Content></text></textdaten>
+  </norm>
+  <norm><metadaten><jurabk>BauNVO</jurabk><enbez>§ 2</enbez><titel>Testregel</titel></metadaten>
+    <textdaten><text><Content><P>(1) Testgebäude sind zulässig.</P></Content></text></textdaten>
+  </norm>
+</dokumente>

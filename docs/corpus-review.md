@@ -26,3 +26,5 @@ date and marked publication-derived dates as verified. Publication is not proof
 of commencement. All three municipal commencement dates require source-by-source
 review; the database is append-only, so existing records were not automatically
 changed. New municipal imports are marked unverified pending that review.
+
+The cached BAYERN.RECHT HTML identifies its version as starting on 1 May 2026; the earlier loader incorrectly assigned 1 April 2026. The loader now reads the source date and marks it unverified pending independent enactment review. The April snapshot is still missing. The official [Bayerisches Bauturbo-Gesetz](https://www.verkuendung-bayern.de/gvbl/2026-745/) changes specified BayBO articles from 1 January 2027, so the cached pre-2027 text for those articles is bounded at 31 December 2026. The new 2027 text is not yet in the corpus. Missing source coverage must not be interpreted as repeal or proof of invalidity.

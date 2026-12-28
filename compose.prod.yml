@@ -26,9 +26,9 @@ services:
     environment:
       PGHOST: db
       PGPORT: "5432"
-      PGDATABASE: baurecht
-      PGUSER: baurecht
-      PGPASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in Coolify}
+      PGDATABASE: ${APP_DB_NAME:-baurecht}
+      PGUSER: ${APP_DB_USER:-baurecht}
+      PGPASSWORD: ${APP_DB_PASSWORD:-${DB_PASSWORD:?Set DB_PASSWORD in Coolify}}
       HF_HOME: /model-cache
       PGCONNECT_TIMEOUT: "5"
       USE_TF: "0"

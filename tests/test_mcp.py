@@ -9,11 +9,21 @@ from mcp_server.http import app
 
 
 class ToolTests(unittest.TestCase):
+    def setUp(self):
+        patcher = patch.object(server.queries, "temporal_coverage_gaps", return_value=[])
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_citation_mapping(self):
         self.assertEqual(server._provision_id("BayBO Art. 57"), "by/baybo/art-57")
         self.assertEqual(server._provision_id("by/baybo/art-57"), "by/baybo/art-57")
         with self.assertRaises(ValueError):
             server._provision_id("BayBO Art. 57 Abs. 1")
+
+    def test_bavarian_instrument_citation_uses_section_number(self):
+        with patch.object(server.queries, "get_norm_record", return_value=None) as lookup:
+            server.get_norm("FeuV § 1", "2026-01-01")
+        lookup.assert_called_once_with("by/feuv/sec-1", server._parse_effective_date("2026-01-01"))
 
     def test_citation_check_does_not_claim_semantic_support(self):
         with patch.object(
@@ -32,11 +42,27 @@ class ToolTests(unittest.TestCase):
             server.get_norm("BayBO Art. 57", "2025-02-30")
         with self.assertRaises(ValueError):
             server.resolve_references("BayBO Art. 57", "2025-01-01", "other")
+        with self.assertRaises(ValueError):
+            server.search_law("question", "de", "2025-01-01", retrieval_mode="other")
+
+    def test_plain_hybrid_is_default_and_legacy_mode_remains_available(self):
+        details = {"results": [], "dense_status": "available", "notice": None}
+        with patch.object(server, "search_law_hybrid_detailed", return_value=details) as search:
+            result = server.search_law("question", "passau", "2026-04-02", retrieval_mode="hybrid")
+            self.assertEqual(result["retrieval_mode"], "hybrid")
+            self.assertFalse(search.call_args.kwargs["use_graph"])
+            self.assertFalse(search.call_args.kwargs["use_reranker"])
+            server.search_law("question", "passau", "2026-04-02")
+            self.assertFalse(search.call_args.kwargs["use_graph"])
+            self.assertFalse(search.call_args.kwargs["use_reranker"])
+            server.search_law("question", "passau", "2026-04-02", retrieval_mode="default")
+            self.assertNotIn("use_graph", search.call_args.kwargs)
 
     def test_place_names_and_invalid_place_errors(self):
         details = {"results": [], "dense_status": "available", "notice": None}
         with patch.object(server, "search_law_hybrid_detailed", return_value=details) as search:
-            server.search_law("WR und WA", " Passau ", "2026-01-01")
+            response = server.search_law("WR und WA", " Passau ", "2026-01-01")
+            self.assertIn("does not establish", response["notice"])
             self.assertEqual(search.call_args.kwargs["place"], "de-by-passau")
         with patch.object(server.queries, "applicable_law", return_value=[]) as lookup:
             server.applicable_law("carport", "Stadt Passau", "2026-01-01")
@@ -48,14 +74,21 @@ class ToolTests(unittest.TestCase):
             self.assertEqual(error["code"], "invalid_input")
             self.assertIn("Unknown place", error["message"])
 
+    def test_missing_and_unverified_versions_are_explicit(self):
+        with patch.object(server.queries, "get_norm_record", return_value=None):
+            self.assertIn("No stored version", server.get_norm("BayBO Art. 57", "2025-01-01")["notice"])
+        with patch.object(server.queries, "get_norm_record", return_value={"effective_date_verified": False}):
+            self.assertIn("unverified", server.get_norm("BayBO Art. 57", "2025-01-01")["notice"])
+
     def test_tools_delegate_to_existing_queries(self):
         with patch.object(
-            server.queries, "list_versions", return_value=[{"version_id": "v1"}]
+            server.queries, "list_versions", return_value=[{"version_id": "v1", "effective_date_verified": False}]
         ) as versions:
             self.assertEqual(
                 server.list_versions("BayBO Art. 57")["versions"][0]["version_id"], "v1"
             )
             versions.assert_called_once_with("by/baybo/art-57")
+            self.assertIn("unverified", server.list_versions("BayBO Art. 57")["notice"])
         with patch.object(server.queries, "diff_versions", return_value=None):
             self.assertIsNone(
                 server.diff_versions("BayBO Art. 57", "2025-01-01", "2026-01-01")["diff"]

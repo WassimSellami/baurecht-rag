@@ -1,4 +1,16 @@
 .git
+.scratch
+.agents
+.claude
+skills
+AGENTS.md
+CLAUDE.md
+GLOSSARY.md
+docs/agents
+docs/adr
+docs/corpus-acquisition-spec.md
+.codex*
+.mcp.json
 .venv
 venv
 __pycache__
@@ -22,6 +34,7 @@ data
 *.sql
 !store/schema.sql
 !store/seed_places_and_laws.sql
+!store/provenance.sql
 *.sql.gz
 *.sql.bz2
 *.sql.xz

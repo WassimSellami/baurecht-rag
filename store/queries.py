@@ -9,6 +9,7 @@ from collections import Counter
 from datetime import date
 from difflib import SequenceMatcher
 from math import log
+from time import perf_counter
 from typing import Literal, NotRequired, TypedDict
 
 import psycopg
@@ -16,6 +17,7 @@ from psycopg.conninfo import make_conninfo
 from psycopg.rows import dict_row
 
 from store.embeddings import MODEL_ID, encode_texts, vector_literal
+from store.federal_laws import FEDERAL
 
 _LOG = logging.getLogger(__name__)
 _LAW_LEVELS = {"eu", "federal", "state", "municipal"}
@@ -60,15 +62,28 @@ _CITATION_MENTION_RE = re.compile(
     re.IGNORECASE,
 )
 _CITATION_LAW_IDS = {
+    **{name.casefold(): f"de/{name.lower()}" for name in FEDERAL},
     "baybo": "by/baybo",
+    "bauvorlv": "by/bauvorlv",
+    "gastellv": "by/gastellv",
+    "feuv": "by/feuv",
+    "vstättv": "by/vstaettv",
+    "vkv": "by/vkv",
+    "bayvkv": "by/vkv",
+    "baydschg": "by/baydschg",
+    "baynatschg": "by/baynatschg",
+    "baywg": "by/baywg",
+    "baylplg": "by/baylplg",
+    "baystrwg": "by/baystrwg",
+    "bayvwvfg": "by/bayvwvfg",
     "baunvo": "de/baunvo",
     "stpls": "by-passau/stpls",
     "stellplatzsatzung": "by-passau/stpls",
     "werbeanlagensatzung": "by-passau/werbeanlagen",
     "stadtbildsatzung": "by-passau/stadtbild",
 }
-_CITATION_LAW_NAMES = (
-    r"BayBO|BauNVO|StplS|Stellplatzsatzung|Werbeanlagensatzung|Stadtbildsatzung"
+_CITATION_LAW_NAMES = "|".join(
+    re.escape(name) for name in sorted(_CITATION_LAW_IDS, key=len, reverse=True)
 )
 _CITATION_ONLY_RE = re.compile(
     rf"^\s*(?:"
@@ -81,16 +96,21 @@ _CITATION_ONLY_RE = re.compile(
     rf")\s*[.!?]?\s*$",
     re.IGNORECASE,
 )
-_VERSION_COLUMNS = """
-    version_id,
-    provision_id,
-    text,
-    valid_from,
-    valid_to,
-    source_published_on,
-    effective_date_verified,
-    content_hash,
-    source_url
+# Legacy Passau imports flagged publication-based estimates as verified.
+_DATE_VERIFIED = """(pv.effective_date_verified AND NOT (
+    starts_with(pv.provision_id, 'by-passau/') AND pv.valid_from IS NOT DISTINCT FROM pv.source_published_on
+)) AS effective_date_verified"""
+_VERSION_COLUMNS = f"""
+    pv.version_id,
+    pv.provision_id,
+    pv.text,
+    pv.valid_from,
+    pv.valid_to,
+    pv.source_published_on,
+    {_DATE_VERIFIED},
+    pv.content_hash,
+    pv.source_url,
+    p.geographically_restricted
 """
 
 
@@ -104,6 +124,7 @@ class VersionRecord(TypedDict):
     effective_date_verified: bool
     content_hash: str
     source_url: str
+    geographically_restricted: bool
 
 
 class TextChange(TypedDict):
@@ -134,7 +155,9 @@ class SearchResult(TypedDict):
     parent_text: str
     valid_from: date
     valid_to: date | None
+    effective_date_verified: bool
     source_url: str
+    geographically_restricted: bool
     rank: float
     originating_hit: str | None
     edge_type: str | None
@@ -161,6 +184,7 @@ class ApplicableLawResult(TypedDict):
     text: str
     valid_from: date
     valid_to: date | None
+    effective_date_verified: bool
     source_url: str
     rank: float
     enabling_references: list[dict[str, str | None]]
@@ -177,11 +201,12 @@ class ProvisionMetadata(TypedDict):
 class CitationCheckResult(TypedDict):
     provision_id: str
     as_of: date
-    valid_on_date: bool
+    valid_on_date: bool | None
     version: VersionRecord | None
-    changed_after: bool
+    changed_after: bool | None
     later_versions: list[VersionRecord]
     claim_support_assessment: Literal["not_assessed"]
+    coverage_status: Literal["missing_version", "unverified_date", "verified_date"]
 
 
 class DenseSearchUnavailableError(RuntimeError):
@@ -228,10 +253,11 @@ def _get_version(
     row = connection.execute(
         f"""
         SELECT {_VERSION_COLUMNS}
-        FROM provision_versions
-        WHERE provision_id = %s
-          AND valid_from <= %s
-          AND (valid_to IS NULL OR valid_to >= %s)
+        FROM provision_versions AS pv
+        JOIN provisions AS p ON p.id = pv.provision_id
+        WHERE pv.provision_id = %s
+          AND pv.valid_from <= %s
+          AND (pv.valid_to IS NULL OR pv.valid_to >= %s)
         """,
         (provision_id, as_of, as_of),
     ).fetchone()
@@ -257,9 +283,10 @@ def list_versions(provision_id: str) -> list[VersionRecord]:
         rows = connection.execute(
             f"""
             SELECT {_VERSION_COLUMNS}
-            FROM provision_versions
-            WHERE provision_id = %s
-            ORDER BY valid_from, version_id
+            FROM provision_versions AS pv
+            JOIN provisions AS p ON p.id = pv.provision_id
+            WHERE pv.provision_id = %s
+            ORDER BY pv.valid_from, pv.version_id
             """,
             (provision_id,),
         ).fetchall()
@@ -472,6 +499,7 @@ def search_law(
             p.id AS provision_id,
             p.article_number,
             p.title,
+            p.geographically_restricted,
             c.chunk_id,
             c.citation,
             c.chunk_type,
@@ -481,6 +509,7 @@ def search_law(
             pv.text AS parent_text,
             pv.valid_from,
             pv.valid_to,
+            {_DATE_VERIFIED},
             pv.source_url
         FROM provision_chunks AS c
         JOIN provision_versions AS pv ON pv.version_id = c.version_id
@@ -561,6 +590,31 @@ def _passage_coverage(
     return int(eligible), int(embedded)
 
 
+def temporal_coverage_gaps(as_of: date, place: str | None, level: str | None) -> list[dict]:
+    """Report provisions without a stored version, not conclusions about legal validity."""
+    _validate_level(level)
+    cte, params = _place_scope_sql(place)
+    filters = []
+    if place is not None:
+        filters.append("l.place_id IN (SELECT id FROM place_scope)")
+    if level is not None:
+        filters.append("l.level = %s")
+        params.append(level)
+    with psycopg.connect(database_conninfo(), row_factory=dict_row) as connection:
+        rows = connection.execute(
+            f"""{cte}
+            SELECT l.id AS law_id, count(*) AS provisions_with_gaps
+            FROM provisions p JOIN laws l ON l.id = p.law_id
+            WHERE {" AND ".join(filters) + " AND " if filters else ""}
+              EXISTS (SELECT 1 FROM provision_versions v WHERE v.provision_id=p.id)
+              AND NOT EXISTS (SELECT 1 FROM provision_versions v WHERE v.provision_id=p.id
+                              AND v.valid_from <= %s AND (v.valid_to IS NULL OR v.valid_to >= %s))
+            GROUP BY l.id ORDER BY l.id""",
+            [*params, as_of, as_of],
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
 def search_law_dense(
     query: str,
     as_of: date | str | None = None,
@@ -604,6 +658,7 @@ def search_law_dense(
             p.id AS provision_id,
             p.article_number,
             p.title,
+            p.geographically_restricted,
             c.chunk_id,
             c.citation,
             c.chunk_type,
@@ -613,6 +668,7 @@ def search_law_dense(
             pv.text AS parent_text,
             pv.valid_from,
             pv.valid_to,
+            {_DATE_VERIFIED},
             pv.source_url,
             1 - (embedding.embedding <=> %s::vector) AS rank
         FROM passage_embeddings AS embedding
@@ -646,6 +702,17 @@ def search_law_dense(
     ]
 
 
+def citation_law_id(match: re.Match[str]) -> str:
+    law_name = (match.group("law_before") or match.group("law_after")).casefold()
+    kind = match.group("kind_before") or match.group("kind_after")
+    law_id = _CITATION_LAW_IDS[law_name]
+    article_laws = {"by/baybo", "by/baydschg", "by/baynatschg", "by/baywg",
+                    "by/baylplg", "by/baystrwg", "by/bayvwvfg"}
+    if (kind.casefold() == "art.") != (law_id in article_laws):
+        raise ValueError("Citation marker does not match the law.")
+    return law_id
+
+
 def _search_exact_citation(
     query: str,
     as_of: date,
@@ -657,11 +724,9 @@ def _search_exact_citation(
     if match is None:
         return None
 
-    law_name = (match.group("law_before") or match.group("law_after")).casefold()
-    kind = match.group("kind_before") or match.group("kind_after")
+    law_id = citation_law_id(match)
     number = match.group("number_before") or match.group("number_after")
     details = match.group("details_before") or match.group("details_after") or ""
-    law_id = _CITATION_LAW_IDS[law_name]
 
     cte, cte_params = _place_scope_sql(place)
     conditions = [
@@ -680,13 +745,13 @@ def _search_exact_citation(
     paragraph = re.search(r"Abs\.\s*(\d+[a-z]?)", details, re.IGNORECASE)
     item = re.search(r"(?:Nr\.|Ziffer)\s*(\d+[a-z]?)", details, re.IGNORECASE)
     if paragraph:
-        conditions.append("c.chunk_label LIKE %s")
-        params.append(f"%Abs. {paragraph.group(1).casefold()}%")
+        conditions.append("starts_with(c.chunk_label || ' ', %s)")
+        params.append(f"Abs. {paragraph.group(1).casefold()} ")
     fallback_conditions = conditions.copy()
     fallback_params = params.copy()
     if item:
-        conditions.append("c.chunk_label LIKE %s")
-        params.append(f"%Nr. {item.group(1).casefold()}%")
+        conditions.append("(' ' || c.chunk_label) LIKE %s")
+        params.append(f"% Nr. {item.group(1).casefold()}")
 
     select_sql = f"""
         {cte}
@@ -697,6 +762,7 @@ def _search_exact_citation(
             p.id AS provision_id,
             p.article_number,
             p.title,
+            p.geographically_restricted,
             c.chunk_id,
             c.citation,
             c.chunk_type,
@@ -706,6 +772,7 @@ def _search_exact_citation(
             pv.text AS parent_text,
             pv.valid_from,
             pv.valid_to,
+            {_DATE_VERIFIED},
             pv.source_url
         FROM provision_chunks AS c
         JOIN provision_versions AS pv ON pv.version_id = c.version_id
@@ -833,7 +900,8 @@ def _expand_graph_candidates(
                 FROM hits AS hit
                 JOIN graph_edges AS edge
                   ON edge.source_id IN (hit.version_id, hit.provision_id, hit.law_id)
-                WHERE edge.edge_type IN ('refers_to', 'based_on')
+                WHERE edge.edge_type = 'refers_to'
+                   OR (edge.edge_type = 'based_on' AND edge.verified IS TRUE)
 
                 UNION ALL
 
@@ -847,6 +915,7 @@ def _expand_graph_candidates(
                 FROM hits AS hit
                 JOIN graph_edges AS edge
                   ON edge.edge_type = 'based_on'
+                 AND edge.verified IS TRUE
                  AND edge.target_id = hit.provision_id
 
                 {incoming_links}
@@ -858,6 +927,7 @@ def _expand_graph_candidates(
                 p.id AS provision_id,
                 p.article_number,
                 p.title,
+                p.geographically_restricted,
                 c.chunk_id,
                 c.citation,
                 c.chunk_type,
@@ -867,6 +937,7 @@ def _expand_graph_candidates(
                 pv.text AS parent_text,
                 pv.valid_from,
                 pv.valid_to,
+                {_DATE_VERIFIED},
                 pv.source_url,
                 linked.originating_hit,
                 linked.edge_type
@@ -903,6 +974,16 @@ _RELEVANCE_STOPWORDS = {
     "und", "unter", "vom", "von", "vor", "was", "wenn", "wie", "wird", "zu",
     "zum", "zur", "art", "abs", "nr", "baybo", "baunvo", "stpls",
 }
+
+
+def _permit_phrase(query: str) -> str:
+    """Include the statutory term for projects exempt from permit procedures."""
+    words = set(_tokens(query))
+    if words & {"genehmigungsfrei", "genehmigungspflichtig"} or (
+        "baugenehmigung" in words and words & {"brauch", "benötig", "erforderlich", "nötig", "muss"}
+    ):
+        return "verfahrensfreie bauvorhaben"
+    return ""
 
 
 def _relevance_terms(query: str) -> set[str]:
@@ -960,10 +1041,18 @@ def _rerank_candidates(
     comparison_queries: tuple[str, str] | None = None,
     as_of: date | None = None,
     event_period: tuple[date, date] | None = None,
+    trace: dict | None = None,
+    disabled_features: frozenset[str] = frozenset(),
 ) -> list[SearchResult]:
+    unknown_features = disabled_features - {
+        "coverage", "bm25", "dense", "transition_bonus", "heading_bonus", "filter"
+    }
+    if unknown_features:
+        raise ValueError(f"Unknown reranking features: {sorted(unknown_features)}")
     if not candidates:
         return []
     terms = _relevance_terms(query)
+    phrase = _permit_phrase(query)
     query_citations = _citation_mentions(query)
     temporal_applicability = bool(
         as_of and _is_temporal_applicability_query(query, as_of, event_period)
@@ -986,7 +1075,9 @@ def _rerank_candidates(
             else 0.0
         )
         relevance_score = (
-            0.55 * coverage + 0.25 * normalized_bm25 + 0.20 * dense_similarity
+            (0 if "coverage" in disabled_features else 0.55 * coverage)
+            + (0 if "bm25" in disabled_features else 0.25 * normalized_bm25)
+            + (0 if "dense" in disabled_features else 0.20 * dense_similarity)
         )
         lexical_relevant = (
             matched >= (2 if len(terms) > 2 else 1)
@@ -1010,13 +1101,36 @@ def _rerank_candidates(
             transition_relevant = bool(
                 mentions_named_rule and has_transition_language
             )
-        if transition_relevant:
+        if transition_relevant and "transition_bonus" not in disabled_features:
             relevance_score += 0.6
             transition_chunks.add(candidate["chunk_id"])
+        # A mention in a condition (including negation) is not a subject heading.
+        phrase_match = bool(phrase and re.match(
+            rf"^(?:Art\.|§)\s*\d+[a-z]?\s+{re.escape(phrase)}\b",
+            candidate["text"], re.IGNORECASE,
+        ))
+        if phrase_match and "heading_bonus" not in disabled_features:
+            relevance_score += 0.55
         relevant = (
-            lexical_relevant or dense_similarity >= 0.68 or transition_relevant
+            "filter" in disabled_features or phrase_match or lexical_relevant
+            or dense_similarity >= 0.68 or transition_relevant
         )
         reranked.append((relevance_score, candidate, relevant))
+        if trace is not None:
+            trace.setdefault("rerank", {})[candidate["chunk_id"]] = {
+                "score": relevance_score, "matched": sorted(terms & passage_terms),
+                "coverage": coverage, "dense": dense_similarity, "bm25": normalized_bm25,
+                "bm25_raw": bm25_scores.get(candidate["chunk_id"], 0.0),
+                "fusion_score": candidate.get("_fusion_score", 0.0),
+                "phrase_match": phrase_match, "transition_relevant": transition_relevant,
+                "lexical_relevant": lexical_relevant,
+                "thresholds": {"minimum_matches": 2 if len(terms) > 2 else 1,
+                               "coverage": 0.15, "dense": 0.68},
+                "bonuses": {"heading": 0.55 if phrase_match and "heading_bonus" not in disabled_features else 0,
+                            "transition": 0.6 if transition_relevant and "transition_bonus" not in disabled_features else 0},
+                "disabled_features": sorted(disabled_features),
+                "decision": "below threshold" if not relevant else "outside limit",
+            }
 
     ordered = sorted(
         (item for item in reranked if item[2]),
@@ -1074,6 +1188,7 @@ def _rerank_candidates(
 
             def side_score(
                 item: tuple[float, SearchResult, bool],
+                side_terms: set[str] = side_terms,
             ) -> tuple[int, int, float, str]:
                 score, candidate, _ = item
                 heading_terms = set(_tokens(candidate["title"] or ""))
@@ -1131,6 +1246,8 @@ def _rerank_candidates(
         }
         clean["rank"] = score
         output.append(SearchResult(**clean))
+        if trace is not None:
+            trace["rerank"][candidate["chunk_id"]]["decision"] = "selected"
     return output
 
 
@@ -1141,8 +1258,18 @@ def search_law_hybrid_detailed(
     level: str | None = None,
     limit: int = 5,
     event_period: tuple[date, date] | None = None,
+    trace: dict | None = None,
+    *,
+    use_graph: bool = True,
+    use_reranker: bool = True,
+    disabled_rerank_features: frozenset[str] = frozenset(),
 ) -> HybridSearchDetails:
     """Fuse keyword and BGE-M3 passage rankings, expand, and relevance-rerank."""
+    started = perf_counter()
+    if trace is not None:
+        trace.clear()
+        trace.update(original=query, normalized=query.strip(), place=place, level=level,
+                     terms=sorted(_relevance_terms(query)), citations=sorted(_citation_mentions(query)))
     query = query.strip()
     if not query:
         raise ValueError("Search query must not be empty")
@@ -1153,6 +1280,11 @@ def search_law_hybrid_detailed(
     eligible, embedded = _passage_coverage(effective_date, place, level)
 
     exact = _search_exact_citation(query, effective_date, place, level, limit)
+    if trace is not None:
+        trace.update(as_of=effective_date.isoformat(), eligible=eligible, embedded=embedded,
+                     lookup_seconds=perf_counter() - started,
+                     intent="citation" if exact is not None else "search",
+                     final=[r["chunk_id"] for r in exact or []])
     if exact is not None:
         status: Literal[
             "available", "partial", "degraded", "missing_corpus", "citation_lookup"
@@ -1186,13 +1318,16 @@ def search_law_hybrid_detailed(
     side_fusion_scores: list[Counter[str]] = []
     dense_error: Exception | None = None
     for query_index, retrieval_query in enumerate(retrieval_queries):
+        before = perf_counter()
+        lexical_query = (retrieval_query + " " + _permit_phrase(retrieval_query)).strip()
         lexical_results = search_law(
-            retrieval_query,
+            lexical_query,
             effective_date,
             place=place,
             level=level,
             limit=candidate_limit,
         )
+        after_lexical = perf_counter()
         dense_results: list[SearchResult] = []
         if embedded:
             try:
@@ -1213,6 +1348,13 @@ def search_law_hybrid_detailed(
                     exc_info=True,
                 )
 
+        if trace is not None:
+            trace.setdefault("queries", []).append({
+                "query": retrieval_query, "lexical_query": lexical_query, "limit": candidate_limit,
+                "bm25_seconds": after_lexical - before, "dense_seconds": perf_counter() - after_lexical,
+                "bm25": [(r["chunk_id"], r["rank"]) for r in lexical_results],
+                "dense": [(r["chunk_id"], r["rank"]) for r in dense_results],
+            })
         query_fusion_scores: Counter[str] = Counter()
         for results in (lexical_results, dense_results):
             for rank, result in enumerate(results, start=1):
@@ -1247,6 +1389,7 @@ def search_law_hybrid_detailed(
         if temporal_applicability
         else max(limit * 5, 25)
     )
+    before_graph = perf_counter()
     expanded = _expand_graph_candidates(
         list(expansion_seeds.values()),
         effective_date,
@@ -1254,7 +1397,7 @@ def search_law_hybrid_detailed(
         level,
         limit=expansion_limit,
         include_incoming=temporal_applicability,
-    )
+    ) if use_graph else []
 
     candidates: dict[str, SearchResult] = {}
     query_citations = (
@@ -1284,14 +1427,31 @@ def search_law_hybrid_detailed(
         result["_dense_similarity"] = dense_similarities.get(chunk_id, 0.0)
         result["_fusion_score"] = fusion_scores.get(chunk_id, 0.0)
 
-    results = _rerank_candidates(
-        query,
-        list(candidates.values()),
-        limit,
-        comparison_queries=comparison_queries,
-        as_of=effective_date,
-        event_period=event_period,
-    )
+    before_rerank = perf_counter()
+    if trace is not None:
+        trace.update(fused=[(r["chunk_id"], fusion_scores[r["chunk_id"]]) for r in direct],
+                     seeds=list(expansion_seeds), graph=[r["chunk_id"] for r in expanded],
+                     temporal=temporal_applicability, graph_seconds=before_rerank - before_graph)
+    if use_reranker:
+        results = _rerank_candidates(
+            query,
+            list(candidates.values()),
+            limit,
+            comparison_queries=comparison_queries,
+            as_of=effective_date,
+            event_period=event_period,
+            trace=trace,
+            disabled_features=disabled_rerank_features,
+        )
+    else:
+        results = []
+        for candidate in list(candidates.values())[:limit]:
+            clean = {key: value for key, value in candidate.items() if not key.startswith("_")}
+            clean["rank"] = fusion_scores[candidate["chunk_id"]]
+            results.append(SearchResult(**clean))
+    if trace is not None:
+        trace.update(final=[r["chunk_id"] for r in results], rerank_seconds=perf_counter()-before_rerank,
+                     total_seconds=perf_counter()-started)
     if dense_error is not None or embedded == 0:
         dense_status: Literal[
             "available", "partial", "degraded", "missing_corpus", "citation_lookup"
@@ -1352,7 +1512,7 @@ def applicable_law(
     if limit < 1:
         raise ValueError("Limit must be positive")
     effective_date = _as_date(as_of)
-    sql = """
+    sql = f"""
         WITH RECURSIVE place_scope(id) AS (
             SELECT id FROM places WHERE id = %s
             UNION ALL
@@ -1373,6 +1533,7 @@ def applicable_law(
             pv.text,
             pv.valid_from,
             pv.valid_to,
+            {_DATE_VERIFIED},
             pv.source_url,
             ts_rank_cd(
                 to_tsvector('simple', pv.text),
@@ -1386,6 +1547,7 @@ def applicable_law(
                 FROM graph_edges AS enabling
                 WHERE enabling.source_id = l.id
                   AND enabling.edge_type = 'based_on'
+                  AND enabling.verified IS TRUE
             ), '[]'::json) AS enabling_references
         FROM provision_versions AS pv
         JOIN provisions AS p ON p.id = pv.provision_id
@@ -1487,10 +1649,11 @@ def check_citation(
         rows = connection.execute(
             f"""
             SELECT {_VERSION_COLUMNS}
-            FROM provision_versions
-            WHERE provision_id = %s
-              AND valid_from > %s
-            ORDER BY valid_from, version_id
+            FROM provision_versions AS pv
+            JOIN provisions AS p ON p.id = pv.provision_id
+            WHERE pv.provision_id = %s
+              AND pv.valid_from > %s
+            ORDER BY pv.valid_from, pv.version_id
             """,
             (provision_id, effective_date),
         ).fetchall()
@@ -1498,9 +1661,13 @@ def check_citation(
     return {
         "provision_id": provision_id,
         "as_of": effective_date,
-        "valid_on_date": version is not None,
+        # An absent corpus version is not evidence that the law was invalid.
+        "valid_on_date": True if version and version["effective_date_verified"] else None,
+        "coverage_status": "missing_version" if version is None else (
+            "verified_date" if version["effective_date_verified"] else "unverified_date"
+        ),
         "version": version,
-        "changed_after": version is not None and bool(later_versions),
+        "changed_after": bool(later_versions) if version is not None else None,
         "later_versions": later_versions,
         "claim_support_assessment": "not_assessed",
     }

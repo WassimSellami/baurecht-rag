@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import os
+from contextlib import nullcontext
 
 import psycopg
 
@@ -18,8 +19,9 @@ from store.passages import build_passages
 DEFAULT_DATABASE_URL = "postgresql://baurecht:baurecht@localhost:5432/baurecht"
 
 
-def embed_missing(database_url: str, apply: bool, batch_size: int = 16) -> None:
-    with psycopg.connect(database_url) as connection:
+def embed_missing(database_url: str, apply: bool, batch_size: int = 16, connection=None) -> None:
+    own_connection = connection is None
+    with nullcontext(connection) if connection is not None else psycopg.connect(database_url) as connection:
         versions = connection.execute(
             """
             SELECT pv.version_id, pv.text, p.law_id, p.id, p.article_number
@@ -45,6 +47,12 @@ def embed_missing(database_url: str, apply: bool, batch_size: int = 16) -> None:
                 )
 
         passage_ids = [row[0] for row in passage_rows]
+        stale_ids = [
+            row[0] for row in connection.execute(
+                "SELECT chunk_id FROM provision_chunks WHERE NOT (chunk_id = ANY(%s))",
+                (passage_ids,),
+            ).fetchall()
+        ]
         existing_chunks: dict[str, str] = {}
         existing_embeddings = set()
         if passage_ids:
@@ -78,12 +86,18 @@ def embed_missing(database_url: str, apply: bool, batch_size: int = 16) -> None:
         ]
         print(
             f"Passages to materialize: {len(passage_rows) - len(existing_chunks)}; "
-            f"passages without {MODEL_ID} embeddings: {len(missing_embeddings)}"
+            f"passages without {MODEL_ID} embeddings: {len(missing_embeddings)}; "
+            f"obsolete passages: {len(stale_ids)}"
         )
         if not apply:
             print("Dry run complete. PostgreSQL was not modified.")
             return
 
+        if stale_ids:
+            connection.execute(
+                "DELETE FROM passage_embeddings WHERE passage_id = ANY(%s)", (stale_ids,)
+            )
+            connection.execute("DELETE FROM provision_chunks WHERE chunk_id = ANY(%s)", (stale_ids,))
         if changed_passages:
             connection.execute(
                 "DELETE FROM passage_embeddings WHERE passage_id = ANY(%s)",
@@ -109,6 +123,8 @@ def embed_missing(database_url: str, apply: bool, batch_size: int = 16) -> None:
         for start in range(0, len(missing_embeddings), batch_size):
             batch = missing_embeddings[start : start + batch_size]
             vectors = encode_texts([row[7] for row in batch], batch_size=batch_size)
+            if len(vectors) != len(batch):
+                raise ValueError("Embedding count does not match passage count")
             for row, vector in zip(batch, vectors):
                 connection.execute(
                     """
@@ -118,13 +134,12 @@ def embed_missing(database_url: str, apply: bool, batch_size: int = 16) -> None:
                     """,
                     (row[0], MODEL_ID, vector_literal(vector)),
                 )
-            connection.commit()
             print(
                 f"Embedded {min(start + len(batch), len(missing_embeddings))}"
                 f"/{len(missing_embeddings)} passages",
                 flush=True,
             )
-        if not missing_embeddings:
+        if own_connection:
             connection.commit()
 
 

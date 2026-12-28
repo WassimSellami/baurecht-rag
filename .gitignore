@@ -1,6 +1,19 @@
 # Private planning document, not part of the public repo
 BLUEPRINT.md
 
+# Local agent skills, planning documents and issue tracker
+/.scratch/
+/.agents/
+/.claude/
+/.codex/
+/skills/
+/AGENTS.md
+/CLAUDE.md
+/GLOSSARY.md
+/docs/agents/
+/docs/adr/
+/docs/corpus-acquisition-spec.md
+
 # Law texts: commit fetchers, hashes and source URLs, never the texts
 data/
 

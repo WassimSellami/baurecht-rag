@@ -13,6 +13,7 @@ services:
       - ./docker/initdb/001_create_extension.sql:/docker-entrypoint-initdb.d/001_create_extension.sql:ro
       - ./store/schema.sql:/docker-entrypoint-initdb.d/002_schema.sql:ro
       - ./store/seed_places_and_laws.sql:/docker-entrypoint-initdb.d/003_seed_places_and_laws.sql:ro
+      - ./store/provenance.sql:/docker-entrypoint-initdb.d/004_provenance.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U baurecht -d baurecht"]
       interval: 5s
