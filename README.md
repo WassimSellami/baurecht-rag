@@ -126,8 +126,8 @@ on its results. Do not run it against a live reader expecting atomic publication
 
 On an existing database created before this change, an administrator must apply
 `store/provenance.sql` and grant the ingestion writer SELECT, INSERT, UPDATE and
-DELETE on `document_versions`, `provision_document_evidence` and
-`source_observations`, plus USAGE and SELECT on the observation identity sequence;
+DELETE on `document_versions`, `provision_document_evidence`,
+`federal_document_notices` and `source_observations`, plus USAGE and SELECT on the observation identity sequence;
 grant the reader SELECT on the tables. New local Compose volumes and the explicit initialization
 command install these tables. For example, with an administrator connection:
 
@@ -138,10 +138,46 @@ psql "$env:DATABASE_URL" -v ON_ERROR_STOP=1 -f store/provenance.sql
 Then grant privileges using the actual role names for your installation, for example:
 
 ```sql
-GRANT SELECT ON document_versions, provision_document_evidence, source_observations TO corpus_reader;
-GRANT SELECT, INSERT, UPDATE, DELETE ON document_versions, provision_document_evidence, source_observations TO corpus_writer;
+GRANT SELECT ON document_versions, provision_document_evidence, federal_document_notices, source_observations TO corpus_reader;
+GRANT SELECT, INSERT, UPDATE, DELETE ON document_versions, provision_document_evidence, federal_document_notices, source_observations TO corpus_writer;
 GRANT USAGE, SELECT ON SEQUENCE source_observations_id_seq TO corpus_writer;
 ```
+
+## Federal source inventory
+
+`python -m ingest.federal --dry-run --check-notices` checks the 15 selected
+federal XML consolidations and reports source outcomes, available section counts,
+unindexed annexes and other gaps. It matches consolidation citations to the
+Gesetze im Internet gazette notice feed when available. That feed covers a limited
+recent period; absence of a match does not establish that no amendment exists.
+Add `--check-changes` to compare downloaded bytes with source observations in
+PostgreSQL. Only explicitly registered sources are fetched. Review the report
+before import.
+
+For a selected target, an operator can import the safely parsed sections after
+independently reviewing their start date:
+
+```powershell
+python -m ingest.federal --apply --target de/bgb --valid-from YYYY-MM-DD
+```
+
+Dates remain marked unverified: the consolidation and RSS publication date do
+not establish commencement. Annexes, tables, graphics, unnumbered text and other
+unsupported structures are reported as gaps and are not indexed. Original ZIP
+files, including their attachments, are archived. This is not a completeness or
+historical coverage claim. The BGB is large and local BGE-M3 indexing may take
+substantial time and memory.
+
+For a changed consolidation, supply a registered notice feed with `--notice-url`.
+The feed must identify the same gazette issue cited by the consolidation; a
+notice alone cannot supply new wording. An operator must independently verify
+the date supplied via `--valid-from` against the enactment. An unverified open
+predecessor can then be closed and its successor inserted in one database
+transaction; verified predecessors and conflicting dates stop for review. The
+provenance migration above also updates the database trigger to allow that
+limited closure. The federal importer commits provision changes, references and
+embeddings together; a failed indexing step rolls back database changes. An
+archived original can remain on disk after a failed run and can be reused.
 
 ## Production deployment with Coolify
 

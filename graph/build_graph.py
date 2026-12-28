@@ -11,25 +11,30 @@ import argparse
 import os
 import re
 from collections import Counter, defaultdict
+from contextlib import nullcontext
 
 import psycopg
+
+from store.federal_laws import FEDERAL
 
 DEFAULT_DATABASE_URL = "postgresql://baurecht:baurecht@localhost:5432/baurecht"
 
 # Matches e.g. "Art. 79 Abs. 1 Ziffer 8 BayBO", "Art. 6", "§ 12 Abs. 2 BauNVO", "§ 4"
+LAW_NAMES = "|".join(re.escape(name) for name in sorted((*FEDERAL, "BayBO", "StplS", "Werbeanlagensatzung", "Stadtbildsatzung"), key=len, reverse=True))
 CITATION_RE = re.compile(
     r"(?<![\w])(?:"
-    r"(?P<law_first>BayBO|BauNVO|BauGB|StplS|Werbeanlagensatzung|Stadtbildsatzung)"
+    rf"(?P<law_first>{LAW_NAMES})"
     r"\s+(?P<kind_first>Art\.|§)\s*(?P<num_first>\d+(?:[a-z](?![a-z]))?)"
     r"(?:\s*(?:Abs\.|Satz|Nr\.|Ziffer)\s*\d+[a-z]?)*"
     r"|(?P<kind>Art\.|§)\s*(?P<num>\d+(?:[a-z](?![a-z]))?)"
     r"(?:\s*(?:Abs\.|Satz|Nr\.|Ziffer)\s*\d+[a-z]?)*"
-    r"(?:\s+(?P<law>BayBO|BauNVO|BauGB|StplS|Werbeanlagensatzung|Stadtbildsatzung))?"
+    rf"(?:\s+(?P<law>{LAW_NAMES}))?"
     r")\b",
     re.IGNORECASE,
 )
 
 LAW_NAME_TO_ID = {
+    **{name: (f"de/{name.lower()}", "sec") for name in FEDERAL},
     "BayBO": ("by/baybo", "art"),
     "BauNVO": ("de/baunvo", "sec"),
     "StplS": ("by-passau/stpls", "sec"),
@@ -56,8 +61,8 @@ def resolve_target(
     return None
 
 
-def build_edges(database_url: str, apply: bool, review_unresolved: bool = False) -> None:
-    with psycopg.connect(database_url) as conn:
+def build_edges(database_url: str, apply: bool, review_unresolved: bool = False, connection=None) -> None:
+    with nullcontext(connection) if connection is not None else psycopg.connect(database_url) as conn:
         valid_provisions = {
             row[0] for row in conn.execute("SELECT id FROM provisions").fetchall()
         }

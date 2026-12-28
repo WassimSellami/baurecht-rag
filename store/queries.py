@@ -17,6 +17,7 @@ from psycopg.conninfo import make_conninfo
 from psycopg.rows import dict_row
 
 from store.embeddings import MODEL_ID, encode_texts, vector_literal
+from store.federal_laws import FEDERAL
 
 _LOG = logging.getLogger(__name__)
 _LAW_LEVELS = {"eu", "federal", "state", "municipal"}
@@ -61,6 +62,7 @@ _CITATION_MENTION_RE = re.compile(
     re.IGNORECASE,
 )
 _CITATION_LAW_IDS = {
+    **{name.casefold(): f"de/{name.lower()}" for name in FEDERAL},
     "baybo": "by/baybo",
     "baunvo": "de/baunvo",
     "stpls": "by-passau/stpls",
@@ -68,8 +70,8 @@ _CITATION_LAW_IDS = {
     "werbeanlagensatzung": "by-passau/werbeanlagen",
     "stadtbildsatzung": "by-passau/stadtbild",
 }
-_CITATION_LAW_NAMES = (
-    r"BayBO|BauNVO|StplS|Stellplatzsatzung|Werbeanlagensatzung|Stadtbildsatzung"
+_CITATION_LAW_NAMES = "|".join(
+    re.escape(name) for name in sorted(_CITATION_LAW_IDS, key=len, reverse=True)
 )
 _CITATION_ONLY_RE = re.compile(
     rf"^\s*(?:"

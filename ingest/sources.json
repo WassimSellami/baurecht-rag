@@ -3,9 +3,377 @@
     {
       "target": "de/baunvo",
       "url": "https://www.gesetze-im-internet.de/baunvo/xml.zip",
-      "rights": {"acquire": true, "retain": true, "display": true, "external_processing": false},
+      "rights": {
+        "acquire": true,
+        "retain": true,
+        "display": true,
+        "external_processing": false
+      },
       "rights_basis": "https://www.gesetze-im-internet.de/",
-      "extraction_method": "gesetze-im-internet-xml"
+      "extraction_method": "gesetze-im-internet-xml",
+      "source_abbreviation": "BauNVO"
+    },
+    {
+      "target": "de/baugb",
+      "url": "https://www.gesetze-im-internet.de/bbaug/xml.zip",
+      "rights": {
+        "acquire": true,
+        "retain": true,
+        "display": true,
+        "external_processing": false
+      },
+      "rights_basis": "https://www.gesetze-im-internet.de/",
+      "extraction_method": "gesetze-im-internet-xml",
+      "source_abbreviation": "BBauG"
+    },
+    {
+      "target": "de/planzv",
+      "url": "https://www.gesetze-im-internet.de/planzv_90/xml.zip",
+      "rights": {
+        "acquire": true,
+        "retain": true,
+        "display": true,
+        "external_processing": false
+      },
+      "rights_basis": "https://www.gesetze-im-internet.de/",
+      "extraction_method": "gesetze-im-internet-xml",
+      "source_abbreviation": "PlanzV 90"
+    },
+    {
+      "target": "de/geg",
+      "url": "https://www.gesetze-im-internet.de/geg/xml.zip",
+      "rights": {
+        "acquire": true,
+        "retain": true,
+        "display": true,
+        "external_processing": false
+      },
+      "rights_basis": "https://www.gesetze-im-internet.de/",
+      "extraction_method": "gesetze-im-internet-xml",
+      "source_abbreviation": "GEG"
+    },
+    {
+      "target": "de/bimschg",
+      "url": "https://www.gesetze-im-internet.de/bimschg/xml.zip",
+      "rights": {
+        "acquire": true,
+        "retain": true,
+        "display": true,
+        "external_processing": false
+      },
+      "rights_basis": "https://www.gesetze-im-internet.de/",
+      "extraction_method": "gesetze-im-internet-xml",
+      "source_abbreviation": "BImSchG"
+    },
+    {
+      "target": "de/bnatschg",
+      "url": "https://www.gesetze-im-internet.de/bnatschg_2009/xml.zip",
+      "rights": {
+        "acquire": true,
+        "retain": true,
+        "display": true,
+        "external_processing": false
+      },
+      "rights_basis": "https://www.gesetze-im-internet.de/",
+      "extraction_method": "gesetze-im-internet-xml",
+      "source_abbreviation": "BNatSchG 2009"
+    },
+    {
+      "target": "de/whg",
+      "url": "https://www.gesetze-im-internet.de/whg_2009/xml.zip",
+      "rights": {
+        "acquire": true,
+        "retain": true,
+        "display": true,
+        "external_processing": false
+      },
+      "rights_basis": "https://www.gesetze-im-internet.de/",
+      "extraction_method": "gesetze-im-internet-xml",
+      "source_abbreviation": "WHG 2009"
+    },
+    {
+      "target": "de/bbodschg",
+      "url": "https://www.gesetze-im-internet.de/bbodschg/xml.zip",
+      "rights": {
+        "acquire": true,
+        "retain": true,
+        "display": true,
+        "external_processing": false
+      },
+      "rights_basis": "https://www.gesetze-im-internet.de/",
+      "extraction_method": "gesetze-im-internet-xml",
+      "source_abbreviation": "BBodSchG"
+    },
+    {
+      "target": "de/uvpg",
+      "url": "https://www.gesetze-im-internet.de/uvpg/xml.zip",
+      "rights": {
+        "acquire": true,
+        "retain": true,
+        "display": true,
+        "external_processing": false
+      },
+      "rights_basis": "https://www.gesetze-im-internet.de/",
+      "extraction_method": "gesetze-im-internet-xml",
+      "source_abbreviation": "UVPG"
+    },
+    {
+      "target": "de/rog",
+      "url": "https://www.gesetze-im-internet.de/rog_2008/xml.zip",
+      "rights": {
+        "acquire": true,
+        "retain": true,
+        "display": true,
+        "external_processing": false
+      },
+      "rights_basis": "https://www.gesetze-im-internet.de/",
+      "extraction_method": "gesetze-im-internet-xml",
+      "source_abbreviation": "ROG 2008"
+    },
+    {
+      "target": "de/baufordsig",
+      "url": "https://www.gesetze-im-internet.de/baufordsig/xml.zip",
+      "rights": {
+        "acquire": true,
+        "retain": true,
+        "display": true,
+        "external_processing": false
+      },
+      "rights_basis": "https://www.gesetze-im-internet.de/",
+      "extraction_method": "gesetze-im-internet-xml",
+      "source_abbreviation": "BauFordSiG"
+    },
+    {
+      "target": "de/bgb",
+      "url": "https://www.gesetze-im-internet.de/bgb/xml.zip",
+      "rights": {
+        "acquire": true,
+        "retain": true,
+        "display": true,
+        "external_processing": false
+      },
+      "rights_basis": "https://www.gesetze-im-internet.de/",
+      "extraction_method": "gesetze-im-internet-xml",
+      "source_abbreviation": "BGB"
+    },
+    {
+      "target": "de/hoai",
+      "url": "https://www.gesetze-im-internet.de/hoai_2013/xml.zip",
+      "rights": {
+        "acquire": true,
+        "retain": true,
+        "display": true,
+        "external_processing": false
+      },
+      "rights_basis": "https://www.gesetze-im-internet.de/",
+      "extraction_method": "gesetze-im-internet-xml",
+      "source_abbreviation": "HOAI 2013"
+    },
+    {
+      "target": "de/baustellv",
+      "url": "https://www.gesetze-im-internet.de/baustellv/xml.zip",
+      "rights": {
+        "acquire": true,
+        "retain": true,
+        "display": true,
+        "external_processing": false
+      },
+      "rights_basis": "https://www.gesetze-im-internet.de/",
+      "extraction_method": "gesetze-im-internet-xml",
+      "source_abbreviation": "BaustellV"
+    },
+    {
+      "target": "de/krwg",
+      "url": "https://www.gesetze-im-internet.de/krwg/xml.zip",
+      "rights": {
+        "acquire": true,
+        "retain": true,
+        "display": true,
+        "external_processing": false
+      },
+      "rights_basis": "https://www.gesetze-im-internet.de/",
+      "extraction_method": "gesetze-im-internet-xml",
+      "source_abbreviation": "KrWG"
+    },
+    {
+      "target": "de/baunvo",
+      "url": "https://www.gesetze-im-internet.de/aktuDienst-rss-feed.xml",
+      "rights": {
+        "acquire": true,
+        "retain": true,
+        "display": true,
+        "external_processing": false
+      },
+      "rights_basis": "https://www.gesetze-im-internet.de/",
+      "extraction_method": "federal-update-rss"
+    },
+    {
+      "target": "de/baugb",
+      "url": "https://www.gesetze-im-internet.de/aktuDienst-rss-feed.xml",
+      "rights": {
+        "acquire": true,
+        "retain": true,
+        "display": true,
+        "external_processing": false
+      },
+      "rights_basis": "https://www.gesetze-im-internet.de/",
+      "extraction_method": "federal-update-rss"
+    },
+    {
+      "target": "de/planzv",
+      "url": "https://www.gesetze-im-internet.de/aktuDienst-rss-feed.xml",
+      "rights": {
+        "acquire": true,
+        "retain": true,
+        "display": true,
+        "external_processing": false
+      },
+      "rights_basis": "https://www.gesetze-im-internet.de/",
+      "extraction_method": "federal-update-rss"
+    },
+    {
+      "target": "de/geg",
+      "url": "https://www.gesetze-im-internet.de/aktuDienst-rss-feed.xml",
+      "rights": {
+        "acquire": true,
+        "retain": true,
+        "display": true,
+        "external_processing": false
+      },
+      "rights_basis": "https://www.gesetze-im-internet.de/",
+      "extraction_method": "federal-update-rss"
+    },
+    {
+      "target": "de/bimschg",
+      "url": "https://www.gesetze-im-internet.de/aktuDienst-rss-feed.xml",
+      "rights": {
+        "acquire": true,
+        "retain": true,
+        "display": true,
+        "external_processing": false
+      },
+      "rights_basis": "https://www.gesetze-im-internet.de/",
+      "extraction_method": "federal-update-rss"
+    },
+    {
+      "target": "de/bnatschg",
+      "url": "https://www.gesetze-im-internet.de/aktuDienst-rss-feed.xml",
+      "rights": {
+        "acquire": true,
+        "retain": true,
+        "display": true,
+        "external_processing": false
+      },
+      "rights_basis": "https://www.gesetze-im-internet.de/",
+      "extraction_method": "federal-update-rss"
+    },
+    {
+      "target": "de/whg",
+      "url": "https://www.gesetze-im-internet.de/aktuDienst-rss-feed.xml",
+      "rights": {
+        "acquire": true,
+        "retain": true,
+        "display": true,
+        "external_processing": false
+      },
+      "rights_basis": "https://www.gesetze-im-internet.de/",
+      "extraction_method": "federal-update-rss"
+    },
+    {
+      "target": "de/bbodschg",
+      "url": "https://www.gesetze-im-internet.de/aktuDienst-rss-feed.xml",
+      "rights": {
+        "acquire": true,
+        "retain": true,
+        "display": true,
+        "external_processing": false
+      },
+      "rights_basis": "https://www.gesetze-im-internet.de/",
+      "extraction_method": "federal-update-rss"
+    },
+    {
+      "target": "de/uvpg",
+      "url": "https://www.gesetze-im-internet.de/aktuDienst-rss-feed.xml",
+      "rights": {
+        "acquire": true,
+        "retain": true,
+        "display": true,
+        "external_processing": false
+      },
+      "rights_basis": "https://www.gesetze-im-internet.de/",
+      "extraction_method": "federal-update-rss"
+    },
+    {
+      "target": "de/rog",
+      "url": "https://www.gesetze-im-internet.de/aktuDienst-rss-feed.xml",
+      "rights": {
+        "acquire": true,
+        "retain": true,
+        "display": true,
+        "external_processing": false
+      },
+      "rights_basis": "https://www.gesetze-im-internet.de/",
+      "extraction_method": "federal-update-rss"
+    },
+    {
+      "target": "de/baufordsig",
+      "url": "https://www.gesetze-im-internet.de/aktuDienst-rss-feed.xml",
+      "rights": {
+        "acquire": true,
+        "retain": true,
+        "display": true,
+        "external_processing": false
+      },
+      "rights_basis": "https://www.gesetze-im-internet.de/",
+      "extraction_method": "federal-update-rss"
+    },
+    {
+      "target": "de/bgb",
+      "url": "https://www.gesetze-im-internet.de/aktuDienst-rss-feed.xml",
+      "rights": {
+        "acquire": true,
+        "retain": true,
+        "display": true,
+        "external_processing": false
+      },
+      "rights_basis": "https://www.gesetze-im-internet.de/",
+      "extraction_method": "federal-update-rss"
+    },
+    {
+      "target": "de/hoai",
+      "url": "https://www.gesetze-im-internet.de/aktuDienst-rss-feed.xml",
+      "rights": {
+        "acquire": true,
+        "retain": true,
+        "display": true,
+        "external_processing": false
+      },
+      "rights_basis": "https://www.gesetze-im-internet.de/",
+      "extraction_method": "federal-update-rss"
+    },
+    {
+      "target": "de/baustellv",
+      "url": "https://www.gesetze-im-internet.de/aktuDienst-rss-feed.xml",
+      "rights": {
+        "acquire": true,
+        "retain": true,
+        "display": true,
+        "external_processing": false
+      },
+      "rights_basis": "https://www.gesetze-im-internet.de/",
+      "extraction_method": "federal-update-rss"
+    },
+    {
+      "target": "de/krwg",
+      "url": "https://www.gesetze-im-internet.de/aktuDienst-rss-feed.xml",
+      "rights": {
+        "acquire": true,
+        "retain": true,
+        "display": true,
+        "external_processing": false
+      },
+      "rights_basis": "https://www.gesetze-im-internet.de/",
+      "extraction_method": "federal-update-rss"
     }
   ]
 }

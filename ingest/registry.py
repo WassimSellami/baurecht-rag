@@ -12,28 +12,12 @@ from urllib.parse import urlsplit
 import httpx
 import psycopg
 
+from store.federal_laws import FEDERAL
 from store.queries import database_conninfo
 
 DEFAULT_REGISTRY = Path(__file__).with_name("sources.json")
 
 # These are coverage targets, not claims that a usable source has been located.
-FEDERAL = (
-    "BauGB",
-    "BauNVO",
-    "PlanZV",
-    "GEG",
-    "BImSchG",
-    "BNatSchG",
-    "WHG",
-    "BBodSchG",
-    "UVPG",
-    "ROG",
-    "BauFordSiG",
-    "BGB",
-    "HOAI",
-    "BaustellV",
-    "KrWG",
-)
 BAVARIAN = (
     "BayBO",
     "BauVorlV",
@@ -162,6 +146,21 @@ def archive_original(original: bytes, archive_dir: Path):
     return digest, destination
 
 
+def source_change(conn, target, url, digest):
+    latest = conn.execute(
+        """SELECT content_hash FROM source_observations
+        WHERE target_id = %s AND source_url = %s ORDER BY id DESC LIMIT 1""",
+        (target, url),
+    ).fetchone()
+    if latest is None:
+        latest = conn.execute(
+            """SELECT content_hash FROM document_versions
+            WHERE source_url = %s ORDER BY retrieved_at DESC LIMIT 1""",
+            (url,),
+        ).fetchone()
+    return "new" if latest is None else "unchanged" if latest[0] == digest else "changed"
+
+
 def check_source(conn, source, archive_dir, apply):
     rights = source["rights"]
     result = {"target": source["target"], "url": source["url"]}
@@ -185,18 +184,7 @@ def check_source(conn, source, archive_dir, apply):
     except (httpx.HTTPError, OSError, ValueError) as exc:
         return {**result, "state": "unavailable", "reason": str(exc)}
     digest = hashlib.sha256(original).hexdigest()
-    latest = conn.execute(
-        """SELECT content_hash FROM source_observations
-        WHERE target_id = %s AND source_url = %s ORDER BY id DESC LIMIT 1""",
-        (source["target"], source["url"]),
-    ).fetchone()
-    if latest is None:
-        latest = conn.execute(
-            """SELECT content_hash FROM document_versions
-            WHERE source_url = %s ORDER BY retrieved_at DESC LIMIT 1""",
-            (source["url"],),
-        ).fetchone()
-    state = "new" if latest is None else "unchanged" if latest[0] == digest else "changed"
+    state = source_change(conn, source["target"], source["url"], digest)
     if apply:
         digest, destination = archive_original(original, archive_dir)
         method = source["extraction_method"]

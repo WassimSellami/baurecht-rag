@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import os
+from contextlib import nullcontext
 
 import psycopg
 
@@ -18,8 +19,9 @@ from store.passages import build_passages
 DEFAULT_DATABASE_URL = "postgresql://baurecht:baurecht@localhost:5432/baurecht"
 
 
-def embed_missing(database_url: str, apply: bool, batch_size: int = 16) -> None:
-    with psycopg.connect(database_url) as connection:
+def embed_missing(database_url: str, apply: bool, batch_size: int = 16, connection=None) -> None:
+    own_connection = connection is None
+    with nullcontext(connection) if connection is not None else psycopg.connect(database_url) as connection:
         versions = connection.execute(
             """
             SELECT pv.version_id, pv.text, p.law_id, p.id, p.article_number
@@ -137,7 +139,8 @@ def embed_missing(database_url: str, apply: bool, batch_size: int = 16) -> None:
                 f"/{len(missing_embeddings)} passages",
                 flush=True,
             )
-        connection.commit()
+        if own_connection:
+            connection.commit()
 
 
 def main() -> None:

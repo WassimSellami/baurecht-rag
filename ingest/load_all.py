@@ -16,8 +16,9 @@ import os
 import re
 import unicodedata
 from collections import Counter
-from dataclasses import dataclass
-from datetime import date
+from contextlib import nullcontext
+from dataclasses import dataclass, replace
+from datetime import date, timedelta
 from pathlib import Path
 
 from bs4 import BeautifulSoup
@@ -461,13 +462,15 @@ def load_passau_statute(
 # ---------------------------------------------------------------------------
 # Database writer
 # ---------------------------------------------------------------------------
-def apply_to_db(records: list[VersionRecord], database_url: str, markers: list[tuple[str, str, str, str]] = (), document: tuple | None = None) -> Counter:
+def apply_to_db(records: list[VersionRecord], database_url: str, markers: list[tuple[str, str, str, str]] = (), document: tuple | None = None, law: tuple | None = None, notice: tuple | None = None, document_notices: tuple[str, ...] = (), matched_notices: tuple[str, ...] = (), connection=None) -> Counter:
     import psycopg
 
     if document is not None and len({r.law_id for r in records}) != 1:
         raise ValueError("A document must support records for exactly one law")
+    if notice is not None and (not matched_notices or not set(matched_notices) <= set(document_notices)):
+        raise ValueError("Notice does not match the consolidation")
     counts: Counter = Counter()
-    with psycopg.connect(database_url) as conn:
+    with nullcontext(connection) if connection is not None else psycopg.connect(database_url) as conn:
         if conn.execute("SELECT to_regclass('public.historical_provision_markers')").fetchone()[0] is None:
             conn.execute("""CREATE TABLE IF NOT EXISTS historical_provision_markers (
             source_version TEXT NOT NULL,
@@ -482,14 +485,58 @@ def apply_to_db(records: list[VersionRecord], database_url: str, markers: list[t
                    VALUES (%s, %s, %s, %s, %s) ON CONFLICT (id) DO NOTHING""",
                 place,
             )
-        for law in LAWS_SEED:
+        for seed_law in LAWS_SEED:
+            conn.execute(
+                """INSERT INTO laws (id, short_name, title, level, issuer, place_id)
+                   VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (id) DO NOTHING""",
+                seed_law,
+            )
+
+        if law is not None:
             conn.execute(
                 """INSERT INTO laws (id, short_name, title, level, issuer, place_id)
                    VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (id) DO NOTHING""",
                 law,
             )
 
+        evidence_ids = []
+        changed_ids = []
         for r in records:
+            supersedes = None
+            if notice is not None:
+                previous = conn.execute("""SELECT version_id, valid_from, valid_to,
+                    source_published_on, effective_date_verified, content_hash, source_url
+                    FROM provision_versions WHERE provision_id = %s
+                    ORDER BY valid_from DESC LIMIT 1 FOR UPDATE""", (r.provision_id,)).fetchone()
+                if previous is not None:
+                    previous_id, start, end, published, verified, content_hash, old_url = previous
+                    stored_title = conn.execute("SELECT title FROM provisions WHERE id = %s", (r.provision_id,)).fetchone()[0]
+                    if (stored_title or "") != (r.title or ""):
+                        raise ValueError(f"Changed provision title needs review: {r.provision_id}")
+                    if r.valid_from < start:
+                        raise ValueError(f"Earlier version needs historical review: {r.provision_id}")
+                    if content_hash == r.content_hash:
+                        if end is not None:
+                            raise ValueError(f"Closed version needs historical review: {r.provision_id}")
+                        r = replace(r, version_id=previous_id, valid_from=start, valid_to=end,
+                                    source_published_on=published, effective_date_verified=verified,
+                                    source_url=old_url)
+                    else:
+                        if r.valid_from <= start or (end is not None and end >= r.valid_from):
+                            raise ValueError(f"Conflicting version dates: {r.provision_id}")
+                        previous_notices = {row[0] for row in conn.execute("""SELECT n.notice_id
+                            FROM provision_document_evidence e JOIN federal_document_notices n
+                            ON n.document_version_id = e.document_version_id
+                            WHERE e.provision_version_id = %s""", (previous_id,))}
+                        if not previous_notices or not set(matched_notices) - previous_notices:
+                            raise ValueError(f"New notice provenance needs review: {r.provision_id}")
+                        if end is None:
+                            if verified:
+                                raise ValueError(f"Closing a verified version needs review: {r.provision_id}")
+                            conn.execute("UPDATE provision_versions SET valid_to = %s WHERE version_id = %s",
+                                         (r.valid_from - timedelta(days=1), previous_id))
+                        supersedes = previous_id
+                        changed_ids.append(r.version_id)
             existing = conn.execute(
                 """SELECT provision_id, valid_from, valid_to, source_published_on,
                           effective_date_verified, content_hash
@@ -508,8 +555,8 @@ def apply_to_db(records: list[VersionRecord], database_url: str, markers: list[t
             inserted = conn.execute(
                 """INSERT INTO provision_versions (
                        version_id, provision_id, text, valid_from, valid_to,
-                       source_published_on, effective_date_verified, content_hash, source_url
-                   ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                       source_published_on, effective_date_verified, content_hash, source_url, supersedes_version_id
+                   ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                    ON CONFLICT (version_id) DO NOTHING RETURNING version_id""",
                 (
                     r.version_id,
@@ -521,23 +568,37 @@ def apply_to_db(records: list[VersionRecord], database_url: str, markers: list[t
                     r.effective_date_verified,
                     r.content_hash,
                     r.source_url,
+                    supersedes,
                 ),
             ).fetchone()
             counts["inserted" if inserted else "already_present"] += 1
+            evidence_ids.append(r.version_id)
 
         if document is not None:
             conn.execute("""INSERT INTO document_versions
                 (id, content_hash, source_url, retrieved_at, extraction_method, archive_path)
                 VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (id) DO UPDATE
                 SET archive_path = EXCLUDED.archive_path""", document)
-            for record in records:
+            for version_id in evidence_ids:
                 conn.execute("""INSERT INTO provision_document_evidence
                     (provision_version_id, document_version_id) VALUES (%s, %s)
-                    ON CONFLICT DO NOTHING""", (record.version_id, document[0]))
+                    ON CONFLICT DO NOTHING""", (version_id, document[0]))
+            for notice_id in document_notices:
+                conn.execute("""INSERT INTO federal_document_notices (document_version_id, notice_id)
+                    VALUES (%s, %s) ON CONFLICT DO NOTHING""", (document[0], notice_id))
             conn.execute("""INSERT INTO source_observations
                 (target_id, source_url, content_hash, observed_at, document_version_id)
                 VALUES (%s, %s, %s, %s, %s)""",
                 (records[0].law_id, document[2], document[1], document[3], document[0]))
+        if notice is not None and changed_ids:
+            conn.execute("""INSERT INTO document_versions
+                (id, content_hash, source_url, retrieved_at, extraction_method, archive_path)
+                VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (id) DO UPDATE
+                SET archive_path = EXCLUDED.archive_path""", notice)
+            for version_id in changed_ids:
+                conn.execute("""INSERT INTO provision_document_evidence
+                    (provision_version_id, document_version_id) VALUES (%s, %s)
+                    ON CONFLICT DO NOTHING""", (version_id, notice[0]))
 
         for source_version, article_number, marker_text, source_url in markers:
             existing = conn.execute(
