@@ -103,12 +103,10 @@ not establish commencement dates or publish updates automatically.
 
 `python -m ingest.bavarian --dry-run` reports the Bavarian source candidates and
 their rights gaps. An operator may inspect an approved local HTML original with
-`--target by/feuv --source-url URL --html PATH --registry PATH`. After rights
-review, use `--apply` with those arguments to archive and index supported
-provisions. The source's displayed version date is retained as unverified, not
-as proof of commencement. Unsupported structures and annexes are reported as
-gaps; third-party annex rights and promulgations still require review. Changed
-versions that conflict with an existing version require separate review.
+`--target by/feuv --source-url URL --html PATH --registry PATH`. Publication is
+withheld: the displayed version date alone does not establish the commencement of
+each provision. Unsupported structures and annexes are reported as gaps;
+third-party annex rights and promulgation evidence still require review.
 
 To acquire the current BauNVO XML, use the separate `--baunvo` workflow. Supply
 the start date you have reviewed against the relevant enactment; the consolidated

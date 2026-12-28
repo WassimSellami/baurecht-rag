@@ -1,31 +1,22 @@
 """Report acquisition and rights gaps for the selected Bavarian instruments."""
 
 import argparse
-import hashlib
 import json
 import re
-from datetime import UTC, datetime
 from pathlib import Path
 
-import psycopg
 from bs4 import BeautifulSoup
 
-from ingest.federal import download
 from ingest.load_all import (
-    VersionRecord,
-    apply_to_db,
     normalize_text,
     parse_german_or_iso_date,
-    sha256_text,
 )
 from ingest.registry import (
     DEFAULT_REGISTRY,
-    archive_original,
     read_sources,
     require_publication,
     targets,
 )
-from store.queries import database_conninfo
 
 
 def inspect_html(original, source):
@@ -41,8 +32,8 @@ def inspect_html(original, source):
     if start is None:
         raise ValueError("Invalid source version date")
     ends = re.findall(r"\bGesamtvorschrift gilt bis:\s*(\d{2}\.\d{2}\.\d{4})\b", text)
-    if len(ends) > 1:
-        raise ValueError("Ambiguous source end date")
+    if len(ends) > 1 or ("Gesamtvorschrift gilt bis:" in text and not ends):
+        raise ValueError("Missing or ambiguous source end date")
     end = parse_german_or_iso_date(ends[0]) if ends else None
     if end is not None and end < start:
         raise ValueError("Source end date precedes start date")
@@ -59,15 +50,10 @@ def inspect_html(original, source):
             if not body:
                 gaps.append({"part": label, "reason": "missing provision text"})
             else:
-                heading = container.select_one(".paraheading")
-                title = heading.select_one(".paratitel")
-                title_text = title.get_text(" ", strip=True) if title else None
                 if container.select_one("img, table, object, svg, iframe"):
                     gaps.append({"part": label, "reason": "unsupported provision structure"})
                     continue
-                heading.decompose()
-                content = normalize_text(container.get_text(" "))
-                provisions.append((match.group(1), match.group(2).lower(), title_text, content))
+                provisions.append(label)
         else:
             heading = container.find(re.compile(r"^h[1-6]$"))
             label = normalize_text(heading.get_text(" ")) if heading else ""
@@ -75,16 +61,21 @@ def inspect_html(original, source):
                 gaps.append(
                     {"part": label, "reason": "annex requires separate rights and structure review"}
                 )
+            elif container.select_one(".paratext, .paraheading"):
+                gaps.append(
+                    {"part": label or "unknown", "reason": "unrecognized provision structure"}
+                )
     if not provisions:
         raise ValueError("No provisions found")
+    gaps.append({"part": "document", "reason": "completeness and commencement not verified"})
     return {
-        "status": "partial" if gaps else "source_available",
+        "status": "partial",
         "valid_from": start.isoformat(),
         "valid_to": end.isoformat() if end else None,
         "effective_date_verified": False,
         "provisions": len(provisions),
         "gaps": gaps,
-    }, provisions
+    }
 
 
 def main():
@@ -113,66 +104,9 @@ def main():
         )
         if target is None:
             raise ValueError("Target is not a Bavarian instrument")
-        original = args.html.read_bytes() if args.html else download(args.source_url)
-        info, provisions = inspect_html(original, source)
-        start = parse_german_or_iso_date(info["valid_from"])
-        end = parse_german_or_iso_date(info["valid_to"])
-        records = []
-        for marker, number, title, content in provisions:
-            provision_id = f"{args.target}/{'art' if marker.lower() == 'art.' else 'sec'}-{number}"
-            records.append(
-                VersionRecord(
-                    args.target,
-                    provision_id,
-                    number,
-                    title,
-                    f"{provision_id}/{start.isoformat()}",
-                    content,
-                    start,
-                    end,
-                    None,
-                    False,
-                    sha256_text(content),
-                    args.source_url,
-                )
-            )
-        digest, destination = archive_original(original, args.archive_dir)
-        method = source["extraction_method"]
-        doc_id = hashlib.sha256(f"{digest}\n{args.source_url}\n{method}".encode()).hexdigest()
-        document = (doc_id, digest, args.source_url, datetime.now(UTC), method, str(destination))
-        from graph.build_graph import build_edges
-        from store.embed_provisions import embed_missing
-
-        database_url = database_conninfo()
-        with psycopg.connect(database_url) as conn:
-            counts = apply_to_db(
-                records,
-                database_url,
-                document=document,
-                law=(
-                    args.target,
-                    target["name"],
-                    target["name"],
-                    "state",
-                    "Freistaat Bayern",
-                    "de-by",
-                ),
-                connection=conn,
-            )
-            build_edges(database_url, apply=True, connection=conn)
-            embed_missing(database_url, apply=True, connection=conn)
-        print(
-            json.dumps(
-                {
-                    **info,
-                    "target": args.target,
-                    "source_url": args.source_url,
-                    "counts": dict(counts),
-                },
-                ensure_ascii=True,
-            )
+        raise ValueError(
+            "Publication is withheld until provision dates are verified against promulgation evidence"
         )
-        return
     report = []
     for target in targets():
         if target["jurisdiction"] != "bavarian":
@@ -189,8 +123,7 @@ def main():
                 status = "not_inspected"
             item = {"source_url": source["url"], "rights": rights, "status": status}
             if args.html and source["url"] == args.source_url and status == "not_inspected":
-                info, _ = inspect_html(args.html.read_bytes(), source)
-                item.update(info)
+                item.update(inspect_html(args.html.read_bytes(), source))
             entries.append(item)
         report.append(
             {
